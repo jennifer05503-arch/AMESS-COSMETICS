@@ -7,7 +7,7 @@
 {% set app_env = app_env | default('production') %}
 {% set _as = app_settings or {} %}
 
-<!-- All server values for the JS blocks (no Jinja in <script>) -->
+<!-- All server values for the JS blocks (no Jinja inside the script tags) -->
 <div id="settingsPageData"
      data-t-save="{{ t('settings.save')|e }}"
      data-t-saving="{{ t('settings.saving')|e }}"
