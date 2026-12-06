@@ -1,11 +1,10 @@
 {% extends 'base.html' %}
 
 {% block content %}
-{% set _cfg = config if config is defined else {} %}
 {% set is_admin = current_user and ((current_user.role == 'admin') or ((current_user.username|default(''))|lower == 'oxbee')) %}
 {% set is_oxbee = current_user and ((current_user.username|default(''))|lower == 'oxbee') %}
-{% set app_version = app_version|default(_cfg.get('APP_VERSION', 'v1.0.0')) %}
-{% set app_env     = app_env    |default(_cfg.get('APP_ENV', 'development')) %}
+{% set app_version = app_version | default('v1.0.0') %}
+{% set app_env = app_env | default('production') %}
 {% set _as = app_settings or {} %}
 
 <!-- All server values for the JS blocks (no Jinja in <script>) -->
@@ -174,16 +173,17 @@
                            value="10">
                 </div>
                 <div class="md:col-span-2 flex flex-wrap gap-2">
+                    <!-- SAFE JINJA REPLACE FIX FOR t(..., n=X) -->
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
-                            data-value="2">{{ t('settings.low_stock.preset', n=2) }}</button>
+                            data-value="2">{{ t('settings.low_stock.preset')|replace('{n}', '2') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
-                            data-value="3">{{ t('settings.low_stock.preset', n=3) }}</button>
+                            data-value="3">{{ t('settings.low_stock.preset')|replace('{n}', '3') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
-                            data-value="5">{{ t('settings.low_stock.preset', n=5) }}</button>
+                            data-value="5">{{ t('settings.low_stock.preset')|replace('{n}', '5') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
-                            data-value="10">{{ t('settings.low_stock.preset', n=10) }}</button>
+                            data-value="10">{{ t('settings.low_stock.preset')|replace('{n}', '10') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
-                            data-value="20">{{ t('settings.low_stock.preset', n=20) }}</button>
+                            data-value="20">{{ t('settings.low_stock.preset')|replace('{n}', '20') }}</button>
                 </div>
             </div>
         </div>
