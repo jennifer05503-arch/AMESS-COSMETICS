@@ -3,9 +3,11 @@
 User settings service.
 
 - Creates user_settings table on first run (SQLite + PostgreSQL aware).
-- Adds new columns idempotently to existing tables.
-- Supports: low_stock_threshold, font_size, font_family.
-- Caches get_app_settings() for 60s to cut DB round-trips.
+- Adds new columns idempotently to existing tables (race-safe).
+- Supports: theme, currency, language, date_format, timezone,
+  low_stock_threshold, font_size, font_family.
+- Caches BOTH app_settings (single row) and user_settings (per-user)
+  for 60s to cut DB round-trips per page render.
 """
 
 import time as _time
@@ -37,11 +39,56 @@ VALID_FONT_FAMILIES = {'system', 'humanist', 'serif', 'mono', 'rounded'}
 
 
 # ------------------------------------------------------------
-#  Backend detection
+#  Backend detection (moved up so every helper can use it)
 # ------------------------------------------------------------
+def _is_postgres(cur):
+    try:
+        cur.execute("SELECT version()")
+        row = cur.fetchone()
+        if row and 'PostgreSQL' in str(row[0]):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+# ------------------------------------------------------------
+#  Schema helpers — one place for both tables
+# ------------------------------------------------------------
+def _get_table_columns(cur, table, is_pg):
+    if is_pg:
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
+            (table,),
+        )
+        return {r[0].lower() for r in cur.fetchall()}
+    cur.execute(f"PRAGMA table_info({table})")
+    return {r[1].lower() for r in cur.fetchall()}
+
+
+def _add_missing_columns(cur, table, is_pg, additions):
+    """Idempotent + race-safe ALTER TABLE ADD COLUMN for each missing column.
+    Returns the list of columns actually added by this process."""
+    existing = _get_table_columns(cur, table, is_pg)
+    added = []
+    for col_name, col_type in additions:
+        if col_name.lower() in existing:
+            continue
+        try:
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}")
+            added.append(col_name)
+        except Exception as alter_err:
+            msg = str(alter_err).lower()
+            if 'already exists' in msg or 'duplicate' in msg:
+                # Concurrent ALTER — another worker beat us. Benign.
+                pass
+            else:
+                print(f"⚠️ ALTER {table}.{col_name}: {alter_err}")
+    return added
+
+
 # ═══════════════════════════════════════════════════════════════
 #  APP SETTINGS (shop-wide, single row)
-#  Receipt content, display labels, feature toggles.
 # ═══════════════════════════════════════════════════════════════
 APP_SETTINGS_COLUMNS = [
     'accessory_label', 'screen_label', 'screen_category_value', 'show_screen_pages',
@@ -50,8 +97,6 @@ APP_SETTINGS_COLUMNS = [
 ]
 
 # ── AMESS Cosmetics defaults ──
-# Empty phone/email/dev_contact so the receipt builder skips those lines
-# until the admin fills in the real AMESS details on /settings.
 APP_SETTINGS_DEFAULTS = {
     'accessory_label':        'Accessories',
     'screen_label':           'Screens',
@@ -67,19 +112,39 @@ APP_SETTINGS_DEFAULTS = {
     'receipt_footer':         'Come again anytime \u2764\uFE0F',
 }
 
+# Column definitions used by the ALTER-IF-MISSING pass. Keep in sync with
+# APP_SETTINGS_COLUMNS above. TEXT / INTEGER work on both SQLite and PG.
+APP_SETTINGS_ADDITIONS = [
+    ('accessory_label',       'TEXT'),
+    ('screen_label',          'TEXT'),
+    ('screen_category_value', 'TEXT'),
+    ('show_screen_pages',     'INTEGER DEFAULT 1'),
+    ('receipt_shop_name',     'TEXT'),
+    ('receipt_complement',    'TEXT'),
+    ('receipt_phone',         'TEXT'),
+    ('receipt_email',         'TEXT'),
+    ('receipt_dev_name',      'TEXT'),
+    ('receipt_dev_contact',   'TEXT'),
+    ('receipt_thank_you',     'TEXT'),
+    ('receipt_footer',        'TEXT'),
+]
+
 
 # ------------------------------------------------------------
-#  In-memory cache for get_app_settings()
+#  In-memory caches (app_settings + user_settings)
 # ------------------------------------------------------------
 _settings_cache = {"data": None, "ts": 0}
 _SETTINGS_TTL_SECONDS = 60
 
+_user_settings_cache = {}          # user_id -> (dict, ts)
+_USER_SETTINGS_TTL_SECONDS = 60
+_USER_SETTINGS_CACHE_MAX = 500     # soft cap so a runaway user_id list can't grow forever
+
 
 def get_app_settings_cached():
-    """Cached read of the single-row app settings.
-    Reduces 2-4 queries per page render to ~1 per minute."""
     now = _time.time()
-    if _settings_cache["data"] is not None and (now - _settings_cache["ts"]) < _SETTINGS_TTL_SECONDS:
+    if (_settings_cache["data"] is not None
+            and (now - _settings_cache["ts"]) < _SETTINGS_TTL_SECONDS):
         return _settings_cache["data"]
     data = get_app_settings()
     _settings_cache["data"] = data
@@ -88,26 +153,43 @@ def get_app_settings_cached():
 
 
 def invalidate_app_settings_cache():
-    """Clear the cache — call after update_app_settings()."""
     _settings_cache["data"] = None
     _settings_cache["ts"] = 0
 
 
-def _app_settings_is_pg():
-    try:
-        from database.db import DATABASE_URL
-        return bool(DATABASE_URL) and str(DATABASE_URL).startswith('postgres')
-    except Exception:
-        return False
+def _cache_get_user(user_id):
+    entry = _user_settings_cache.get(user_id)
+    if entry and (_time.time() - entry[1]) < _USER_SETTINGS_TTL_SECONDS:
+        return entry[0]
+    return None
 
 
+def _cache_set_user(user_id, data):
+    if len(_user_settings_cache) >= _USER_SETTINGS_CACHE_MAX:
+        _user_settings_cache.clear()
+    _user_settings_cache[user_id] = (data, _time.time())
+
+
+def invalidate_user_settings_cache(user_id=None):
+    if user_id is None:
+        _user_settings_cache.clear()
+    else:
+        _user_settings_cache.pop(user_id, None)
+
+
+# ------------------------------------------------------------
+#  app_settings — bootstrap + CRUD
+# ------------------------------------------------------------
 def init_app_settings_table():
-    """Create app_settings table if missing; ensure single row exists.
-    Safe to call on every boot; concurrent CREATE TABLE races are benign."""
+    """Create app_settings if missing, ensure row id=1 exists, add any
+    missing columns (same set as APP_SETTINGS_COLUMNS), backfill NULLs.
+    Safe to call on every boot; multi-worker races are benign."""
     conn = get_connection()
     cur = conn.cursor()
     try:
-        # === Safe CREATE (multi-worker race = benign) ===
+        is_pg = _is_postgres(cur)
+
+        # === Safe CREATE ===
         try:
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS app_settings (
@@ -137,30 +219,42 @@ def init_app_settings_table():
             else:
                 raise
 
-        # Ensure row id=1 exists
+        # === Add any missing columns (fixes pre-existing tables) ===
+        added = _add_missing_columns(cur, 'app_settings', is_pg, APP_SETTINGS_ADDITIONS)
+        if added:
+            conn.commit()
+            print(f"✅ app_settings columns added: {', '.join(added)}")
+            # Fresh schema → any prior defaults-only cache is now stale
+            invalidate_app_settings_cache()
+
+        # === Ensure row id=1 exists ===
         cur.execute("SELECT COUNT(*) FROM app_settings WHERE id = 1")
         if (cur.fetchone()[0] or 0) == 0:
             try:
                 cur.execute("INSERT INTO app_settings (id) VALUES (1)")
             except Exception as ins_err:
-                # Concurrent INSERT — another worker beat us
                 msg = str(ins_err).lower()
                 if 'duplicate' in msg or 'unique' in msg:
                     pass
                 else:
                     raise
-        # Backfill any NULL columns with defaults
+
+        # === Backfill any NULL columns with defaults ===
         for k, v in APP_SETTINGS_DEFAULTS.items():
             try:
-                cur.execute(f"UPDATE app_settings SET {k} = %s WHERE id = 1 AND {k} IS NULL", (v,))
+                cur.execute(
+                    f"UPDATE app_settings SET {k} = %s WHERE id = 1 AND {k} IS NULL",
+                    (v,),
+                )
             except Exception:
                 pass
+
         conn.commit()
-        print("\u2705 app_settings table ready.")
+        print("✅ app_settings table ready.")
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
-        print(f"\u26A0\uFE0F  init_app_settings_table: {e}")
+        print(f"⚠️  init_app_settings_table: {e}")
     finally:
         try: conn.close()
         except Exception: pass
@@ -175,13 +269,12 @@ def get_app_settings():
         cur.execute(f"SELECT {cols} FROM app_settings WHERE id = 1")
         row = cur.fetchone()
         conn.close()
-        d = dict(APP_SETTINGS_DEFAULTS)  # start with defaults
+        d = dict(APP_SETTINGS_DEFAULTS)
         if row:
             for i, k in enumerate(APP_SETTINGS_COLUMNS):
                 v = row[i]
                 if v is not None and v != '':
                     d[k] = v
-        # Normalize boolean-ish
         try:
             d['show_screen_pages'] = 1 if int(d.get('show_screen_pages') or 0) else 0
         except Exception:
@@ -211,9 +304,11 @@ def update_app_settings(updates):
     try:
         sets = ', '.join(f"{k} = %s" for k in clean.keys())
         vals = list(clean.values())
-        cur.execute(f"UPDATE app_settings SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = 1", vals)
+        cur.execute(
+            f"UPDATE app_settings SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
+            vals,
+        )
         conn.commit()
-        # Bust the cache so the next read sees fresh values
         invalidate_app_settings_cache()
         return True, list(clean.keys()), None
     except Exception as e:
@@ -225,25 +320,39 @@ def update_app_settings(updates):
         except Exception: pass
 
 
-def _is_postgres(cur):
-    try:
-        cur.execute("SELECT version()")
-        row = cur.fetchone()
-        if row and 'PostgreSQL' in str(row[0]):
-            return True
-    except Exception:
-        pass
-    return False
+# ------------------------------------------------------------
+#  user_settings — schema bootstrap
+# ------------------------------------------------------------
+USER_SETTINGS_ADDITIONS_PG = [
+    ('theme',               "VARCHAR(20) DEFAULT 'light'"),
+    ('currency_symbol',     "VARCHAR(10) DEFAULT '₵'"),
+    ('currency_code',       "VARCHAR(10) DEFAULT 'GHS'"),
+    ('language',            "VARCHAR(10) DEFAULT 'en'"),
+    ('date_format',         "VARCHAR(20) DEFAULT 'DD/MM/YYYY'"),
+    ('timezone',            "VARCHAR(50) DEFAULT 'UTC'"),
+    ('low_stock_threshold', "INTEGER DEFAULT 10"),
+    ('font_size',           "VARCHAR(20) DEFAULT 'medium'"),
+    ('font_family',         "VARCHAR(40) DEFAULT 'system'"),
+]
+
+USER_SETTINGS_ADDITIONS_SQLITE = [
+    ('theme',               "TEXT DEFAULT 'light'"),
+    ('currency_symbol',     "TEXT DEFAULT '₵'"),
+    ('currency_code',       "TEXT DEFAULT 'GHS'"),
+    ('language',            "TEXT DEFAULT 'en'"),
+    ('date_format',         "TEXT DEFAULT 'DD/MM/YYYY'"),
+    ('timezone',            "TEXT DEFAULT 'UTC'"),
+    ('low_stock_threshold', "INTEGER DEFAULT 10"),
+    ('font_size',           "TEXT DEFAULT 'medium'"),
+    ('font_family',         "TEXT DEFAULT 'system'"),
+]
 
 
-# ------------------------------------------------------------
-#  Schema bootstrap — create table if missing, then add columns
-# ------------------------------------------------------------
 def ensure_settings_table():
     """
     Idempotent:
       1. CREATE TABLE IF NOT EXISTS user_settings (race-safe)
-      2. ALTER TABLE ADD COLUMN for any missing newer columns (race-safe)
+      2. ALTER TABLE ADD COLUMN for EVERY column in DEFAULT_SETTINGS (race-safe)
     Works on SQLite (local dev) and PostgreSQL (Render).
     """
     conn = get_connection()
@@ -251,7 +360,7 @@ def ensure_settings_table():
     try:
         is_pg = _is_postgres(cur)
 
-        # === Safe CREATE (multi-worker race = benign) ===
+        # === Safe CREATE ===
         try:
             if is_pg:
                 cur.execute("""
@@ -295,47 +404,20 @@ def ensure_settings_table():
             else:
                 raise
 
-        # Now add any missing columns (idempotent + race-safe)
-        cols = set()
-        if is_pg:
-            cur.execute("""
-                SELECT column_name FROM information_schema.columns
-                WHERE table_name = 'user_settings'
-            """)
-            cols = {r[0].lower() for r in cur.fetchall()}
-        else:
-            cur.execute("PRAGMA table_info(user_settings)")
-            cols = {r[1].lower() for r in cur.fetchall()}
-
-        additions = [
-            ('low_stock_threshold', 'INTEGER DEFAULT 10'),
-            ('font_size',           "TEXT DEFAULT 'medium'" if not is_pg else "VARCHAR(20) DEFAULT 'medium'"),
-            ('font_family',         "TEXT DEFAULT 'system'" if not is_pg else "VARCHAR(40) DEFAULT 'system'"),
-        ]
-        added = []
-        for col_name, col_type in additions:
-            if col_name.lower() not in cols:
-                try:
-                    cur.execute(f"ALTER TABLE user_settings ADD COLUMN {col_name} {col_type}")
-                    added.append(col_name)
-                except Exception as alter_err:
-                    msg = str(alter_err).lower()
-                    if 'already exists' in msg or 'duplicate' in msg:
-                        # Concurrent ALTER — column was just added by another worker
-                        pass
-                    else:
-                        print(f"⚠️ ALTER user_settings.{col_name}: {alter_err}")
+        # === Add any missing columns (this is the timezone fix) ===
+        additions = USER_SETTINGS_ADDITIONS_PG if is_pg else USER_SETTINGS_ADDITIONS_SQLITE
+        added = _add_missing_columns(cur, 'user_settings', is_pg, additions)
         if added:
             conn.commit()
             print(f"✅ user_settings columns added: {', '.join(added)}")
+            # Fresh schema → drop any stale per-user cache built on the old shape
+            invalidate_user_settings_cache()
         else:
             print("✅ user_settings table ready.")
     except Exception as e:
         print(f"⚠️ ensure_settings_table failed: {e}")
-        try:
-            conn.rollback()
-        except Exception:
-            pass
+        try: conn.rollback()
+        except Exception: pass
     finally:
         conn.close()
 
@@ -388,26 +470,59 @@ def _normalize(settings):
 
 
 # ------------------------------------------------------------
-#  Public API
+#  Public API — user_settings
 # ------------------------------------------------------------
-def get_user_settings(user_id):
+_USER_SETTINGS_SELECT = """
+    SELECT theme, currency_symbol, currency_code, language,
+           date_format, timezone, low_stock_threshold,
+           font_size, font_family
+    FROM user_settings
+    WHERE user_id = %s
+"""
+
+
+def _fetch_user_settings_row(user_id):
     conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT theme, currency_symbol, currency_code, language,
-               date_format, timezone, low_stock_threshold,
-               font_size, font_family
-        FROM user_settings
-        WHERE user_id = %s
-    """, (user_id,))
-    row = cursor.fetchone()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(_USER_SETTINGS_SELECT, (user_id,))
+        return cur.fetchone()
+    finally:
+        try: conn.close()
+        except Exception: pass
+
+
+def get_user_settings(user_id):
+    """Cached read of a user's settings.
+    Hits the DB at most once per user per 60s; falls back to defaults on error
+    so a schema hiccup never 500s the page."""
+    cached = _cache_get_user(user_id)
+    if cached is not None:
+        return cached
+
+    try:
+        row = _fetch_user_settings_row(user_id)
+    except Exception as e:
+        print(f"[user_settings] read failed for user {user_id}: {e}")
+        return dict(DEFAULT_SETTINGS)
 
     if row:
-        return _row_to_dict(row)
+        data = _row_to_dict(row)
+        _cache_set_user(user_id, data)
+        return data
 
+    # Row missing — create defaults once, then re-read (no recursion;
+    # if create fails silently we still return defaults, not infinite loop).
     create_default_settings(user_id)
-    return get_user_settings(user_id)
+    try:
+        row = _fetch_user_settings_row(user_id)
+    except Exception as e:
+        print(f"[user_settings] read-after-create failed for user {user_id}: {e}")
+        return dict(DEFAULT_SETTINGS)
+
+    data = _row_to_dict(row) if row else dict(DEFAULT_SETTINGS)
+    _cache_set_user(user_id, data)
+    return data
 
 
 def create_default_settings(user_id):
@@ -415,9 +530,7 @@ def create_default_settings(user_id):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("""
-            SELECT 1 FROM user_settings WHERE user_id = %s
-        """, (user_id,))
+        cursor.execute("SELECT 1 FROM user_settings WHERE user_id = %s", (user_id,))
         if cursor.fetchone():
             return
 
@@ -440,12 +553,11 @@ def create_default_settings(user_id):
             DEFAULT_SETTINGS['font_family'],
         ))
         conn.commit()
+        invalidate_user_settings_cache(user_id)
     except Exception as e:
         print(f"⚠️ create_default_settings failed: {e}")
-        try:
-            conn.rollback()
-        except Exception:
-            pass
+        try: conn.rollback()
+        except Exception: pass
     finally:
         conn.close()
 
@@ -472,15 +584,20 @@ def update_user_settings(user_id, settings):
     """
 
     conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute(query, params)
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        conn.commit()
+    finally:
+        try: conn.close()
+        except Exception: pass
+
+    invalidate_user_settings_cache(user_id)
     return True
 
 
 # ------------------------------------------------------------
-#  Getters
+#  Getters (each one now hits cache, not DB, after the first call)
 # ------------------------------------------------------------
 def get_currency_symbol(user_id):  return get_user_settings(user_id).get('currency_symbol', DEFAULT_SETTINGS['currency_symbol'])
 def get_currency_code(user_id):    return get_user_settings(user_id).get('currency_code',   DEFAULT_SETTINGS['currency_code'])
@@ -489,6 +606,7 @@ def get_date_format(user_id):      return get_user_settings(user_id).get('date_f
 def get_language(user_id):         return get_user_settings(user_id).get('language',        DEFAULT_SETTINGS['language'])
 def get_font_size(user_id):        return get_user_settings(user_id).get('font_size',       DEFAULT_SETTINGS['font_size'])
 def get_font_family(user_id):      return get_user_settings(user_id).get('font_family',     DEFAULT_SETTINGS['font_family'])
+
 
 def get_low_stock_threshold(user_id):
     try:

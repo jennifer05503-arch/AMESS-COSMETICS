@@ -371,10 +371,49 @@ if USE_POSTGRES:
     ]
 
     # ------------------------------------------------------------------
-    # POOL_INIT — small pool, no spam, aggressive keepalives
+    # SCHEMA MIGRATIONS — always replay, not just on first direct connect
+    # ------------------------------------------------------------------
+    def _run_schema_migrations(conn):
+        """Idempotent: create base schema if missing, then ALWAYS replay every
+        migration. Every migration uses IF NOT EXISTS, so re-running is a
+        no-op for existing columns — but it *will* add columns that a previous
+        deploy missed (e.g. the timezone / font_size / font_family columns
+        that were silently skipped because the pool never ran migrations)."""
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT EXISTS (SELECT FROM information_schema.tables "
+                "WHERE table_name = 'products')"
+            )
+            tables_exist = cur.fetchone()[0]
+
+            if not tables_exist:
+                print("Creating database schema...")
+                cur.execute(SCHEMA)
+                conn.commit()
+                print("✅ Base schema created")
+
+            ok, warn = 0, 0
+            for migration in POSTGRES_MIGRATIONS:
+                try:
+                    cur.execute(migration)
+                    ok += 1
+                except Exception as e:
+                    warn += 1
+                    print(f"Migration warning: {e}")
+            conn.commit()
+            print(f"✅ Schema + migrations applied ({ok} ok, {warn} warnings)")
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # POOL_INIT — runs migrations once, no spam, aggressive keepalives
     # ------------------------------------------------------------------
     def init_pool():
-        global connection_pool, _pool_initialized
+        global connection_pool, _pool_initialized, _schema_verified
         with _pool_lock:
             if connection_pool is not None:
                 try:
@@ -385,10 +424,12 @@ if USE_POSTGRES:
 
             try:
                 # min=2 keeps idle connections low (Supabase free tier has
-                # limited pooler slots). max=8 handles concurrent API calls.
+                # limited pooler slots). max=15 handles concurrent API +
+                # page-load traffic without hitting the "Pool exhausted"
+                # retry loop that was adding 0.5–1.5s under load.
                 connection_pool = pool.ThreadedConnectionPool(
                     2,
-                    8,
+                    15,
                     DATABASE_URL,
                     keepalives=1,
                     keepalives_idle=20,       # faster than default 30
@@ -408,6 +449,26 @@ if USE_POSTGRES:
                     cursor.close()
                 finally:
                     connection_pool.putconn(test_conn)
+
+                # ✅ THE FIX — run migrations once on first pool init.
+                # Previously this block only ran inside get_direct_connection(),
+                # which is only called when the pool FAILS. A healthy pool
+                # meant the schema ALTERs never executed, so new columns like
+                # user_settings.timezone were never created.
+                if not _schema_verified:
+                    with _schema_lock:
+                        if not _schema_verified:
+                            mig_conn = connection_pool.getconn()
+                            try:
+                                _run_schema_migrations(mig_conn)
+                                _schema_verified = True
+                            except Exception as e:
+                                print(f"⚠️ Migrations on pool init failed: {e}")
+                            finally:
+                                try:
+                                    connection_pool.putconn(mig_conn)
+                                except Exception:
+                                    pass
 
                 if not _pool_initialized:
                     print("PostgreSQL connection pool created successfully")
@@ -481,7 +542,7 @@ if USE_POSTGRES:
         return get_direct_connection()
 
     # ------------------------------------------------------------------
-    # GET_DIRECT_CONNECTION — schema check only once per process
+    # GET_DIRECT_CONNECTION — same migration helper, same "once per process"
     # ------------------------------------------------------------------
     def get_direct_connection():
         global _schema_verified
@@ -499,28 +560,15 @@ if USE_POSTGRES:
                     application_name='amess-pos-direct',
                 )
 
-                # Schema check only on first direct connect (avoid re-running)
+                # Schema check only on first direct connect
                 if not _schema_verified:
                     with _schema_lock:
                         if not _schema_verified:
-                            cursor = conn.cursor()
-                            cursor.execute(
-                                "SELECT EXISTS (SELECT FROM information_schema.tables "
-                                "WHERE table_name = 'products')"
-                            )
-                            tables_exist = cursor.fetchone()[0]
-                            if not tables_exist:
-                                print("Creating database schema...")
-                                cursor.execute(SCHEMA)
-                                for migration in POSTGRES_MIGRATIONS:
-                                    try:
-                                        cursor.execute(migration)
-                                    except Exception as e:
-                                        print(f"Migration warning: {e}")
-                                conn.commit()
-                                print("Database schema created successfully")
-                            cursor.close()
-                            _schema_verified = True
+                            try:
+                                _run_schema_migrations(conn)
+                                _schema_verified = True
+                            except Exception as e:
+                                print(f"⚠️ Migrations on direct init failed: {e}")
 
                 return conn
 
