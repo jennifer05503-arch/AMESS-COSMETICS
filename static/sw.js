@@ -11,10 +11,17 @@
 //  Bump CACHE_NAME whenever the SW logic itself changes; the activate
 //  handler deletes any cache whose name doesn't match, so old stale
 //  HTML can never be served after a version bump.
+//
+//  UPDATE FLOW:
+//    A new SW installs in the "waiting" state (NO skipWaiting in install).
+//    base.html detects it and shows the gold update banner. Only when the
+//    user clicks "Update now" does the client send SKIP_WAITING, which
+//    activates the new SW and reloads the page. This sequencing is what
+//    prevents the controllerchange↔page-reload race that blanked pages.
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v118';
+const CACHE_NAME = 'oxsmart-v119';
 
 const PRECACHE_ASSETS = [
   '/static/css/style.css',
@@ -40,6 +47,10 @@ const NEVER_CACHE_PREFIXES = ['/api/'];
 
 
 // ===== INSTALL =====
+// ⚠️ NO skipWaiting() HERE — install leaves this worker in the "waiting"
+// state so base.html can show the update banner. The actual activation
+// happens via the SKIP_WAITING message handler at the bottom of this file,
+// triggered only when the user clicks "Update now".
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
@@ -52,7 +63,8 @@ self.addEventListener('install', event => {
           )
         )
       );
-    }).then(() => self.skipWaiting())
+    })
+    // NOTE: no .then(() => self.skipWaiting()) — see comment above.
   );
 });
 

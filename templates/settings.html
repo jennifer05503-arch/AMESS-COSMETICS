@@ -704,7 +704,7 @@
     /* ============================================================
        FILL_SW_VERSION — show the Service Worker version currently
        controlling the page. Reads it from the SW scriptURL
-       (e.g. /sw.js?v=117). If a new SW is waiting, appends
+       (e.g. /sw.js?v=119). If a new SW is waiting, appends
        "(update ready)" in gold so users see the pending state.
        ============================================================ */
     (function fillSWVersion() {
@@ -862,7 +862,7 @@
             if (!res.ok || !res.j.success) throw new Error((res.j && res.j.error) || 'Save failed');
 
             /* APPLY_LIVE_CAT_LABELS — update the sidebar label + CAT_LABELS map
-               immediately, so even BEFORE the reload the visible text is correct. */
+               immediately so the user sees the change without leaving the page. */
             try {
                 window.CAT_LABELS = window.CAT_LABELS || {};
                 window.CAT_LABELS.al = c1;
@@ -870,14 +870,10 @@
                 document.documentElement.setAttribute('data-cat-al', c1);
                 document.documentElement.setAttribute('data-cat-sl', c2);
 
-                /* Sidebar Category-2 dropdown label uses .dropdown-toggle span text.
-                   Find the first .dropdown-toggle in the sidebar and swap its label
-                   text (after the icon). Falls back silently if not found. */
                 var toggle = document.querySelector('#sidebar .dropdown-toggle');
                 if (toggle) {
                     var span = toggle.querySelector('span');
                     if (span) {
-                        /* Preserve the <i> icon, replace only the text node */
                         var icon = span.querySelector('i');
                         var iconHtml = icon ? icon.outerHTML : '';
                         span.innerHTML = iconHtml + ' ' + c2.replace(/[<>&]/g, '');
@@ -885,15 +881,22 @@
                 }
             } catch (e) {}
 
-            say('Saved ✓ — refreshing…');
+            /* NO PAGE RELOAD — the sidebar label is already updated live above,
+               the receipt preview updates on every keystroke, and every other
+               page (products, sales, purchases) picks up the new labels from
+               the server on the next navigation. A reload here was racing with
+               the SW controllerchange reload and blanking the page. */
+            say('Saved ✓');
             try { Notifications.success('Shop settings saved', 'Category names and receipt details updated.'); } catch (e) {}
 
-            /* Fast reload with cache-buster so SW fetches fresh HTML
-               (categories are rendered server-side into the sidebar, so a
-               reload IS required — but it's forced to bypass the SW cache). */
+            /* Re-enable the button (previously only re-enabled in .catch) */
+            btn.disabled = false;
+
+            /* Clear the "Saved ✓" message after 2 seconds */
             setTimeout(function () {
-                window.location.href = window.location.pathname + '?_t=' + Date.now();
-            }, 500);
+                var m = $('ssMsg');
+                if (m && m.textContent === 'Saved ✓') m.textContent = '';
+            }, 2000);
         })
         .catch(function (err) {
             btn.disabled = false;
