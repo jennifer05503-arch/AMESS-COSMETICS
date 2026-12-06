@@ -496,8 +496,8 @@ if USE_POSTGRES:
                 # page-load traffic without hitting the "Pool exhausted"
                 # retry loop that was adding 0.5–1.5s under load.
                 connection_pool = pool.ThreadedConnectionPool(
-                    2,
-                    15,
+                    5,
+                    40,
                     DATABASE_URL,
                     keepalives=1,
                     keepalives_idle=20,

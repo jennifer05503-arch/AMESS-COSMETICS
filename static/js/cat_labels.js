@@ -156,7 +156,7 @@
     }
 
     window.applyCatLabels = doTree;
-    window.catSwap = swap;
+    window.catSwap = swap; 
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
