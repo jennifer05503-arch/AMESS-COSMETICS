@@ -139,9 +139,9 @@
             // NOTE: we no longer call reg.update() on every page load — the browser
             //       checks for SW updates naturally and the previous call was
             //       hammering /sw.js every navigation.
-            navigator.serviceWorker.register('/sw.js?v=122')
+            navigator.serviceWorker.register('/sw.js?v=123')
                 .then(reg => {
-                    console.log('✅ Service Worker registered (v122)');
+                    console.log('✅ Service Worker registered (v123)');
                 })
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
