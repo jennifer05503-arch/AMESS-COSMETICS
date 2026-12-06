@@ -2,17 +2,14 @@
 (function () {
     const LOW_STOCK_SPLIT = {};
 
+    // Escape &, <, >, ", ' — quotes matter for data-* attribute values.
     function escapeHtml(str) {
         if (str === null || str === undefined) return '';
-        return String(str).replace(/[&<>]/g, function (m) {
-            if (m === '&') return '&amp;';
-            if (m === '<') return '&lt;';
-            if (m === '>') return '&gt;';
-            return m;
+        return String(str).replace(/[&<>"']/g, function (m) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
         });
     }
 
-    // i18n shim — falls back to the fallback string if window.t is absent.
     function _t(key, fallback) {
         if (typeof window.t === 'function') {
             const out = window.t(key);
@@ -30,67 +27,56 @@
     function batchRow(b) {
         const page = categoryTargetPage(b.category);
         return `
-            <div class="low-stock-row border-b pb-1 hover:bg-blue-50 p-1 rounded cursor-pointer text-xs"
-                 data-nav="${page}"
-                 data-product="${escapeHtml(b.name)}"
-                 data-category="${escapeHtml(b.category)}"
-                 data-batch-id="${b.batch_id}">
-                <div class="flex justify-between items-start">
-                    <span class="truncate">
-                        <strong class="text-indigo-700">${escapeHtml(b.name)}</strong>
-                        <span class="text-gray-500">(${escapeHtml(b.brand)})</span>
-                        <span class="block text-gray-500">
-                            Batch #${b.batch_id} · ${b.remaining_quantity} left · ${escapeHtml(b.category)}
-                        </span>
-                    </span>
-                    <span class="font-semibold text-red-600 whitespace-nowrap">
-                        ${b.remaining_quantity}
+            <li class="low-stock-row"
+                data-nav="${page}"
+                data-product="${escapeHtml(b.name)}"
+                data-category="${escapeHtml(b.category)}"
+                data-batch-id="${escapeHtml(String(b.batch_id))}">
+                <div class="low-stock-row__info">
+                    <strong>${escapeHtml(b.name)}</strong>
+                    <span class="low-stock-row__brand">(${escapeHtml(b.brand)})</span>
+                    <span class="low-stock-row__meta">
+                        Batch #${escapeHtml(String(b.batch_id))} · ${b.remaining_quantity} left · ${escapeHtml(b.category)}
                     </span>
                 </div>
-            </div>
+                <span class="low-stock-qty">${b.remaining_quantity}</span>
+            </li>
         `;
     }
 
     function productRow(p) {
         const page = categoryTargetPage(p.category);
+        const batchLabel = p.batch_count === 1 ? 'batch' : 'batches';
         return `
-            <div class="low-stock-row border-b pb-1 hover:bg-blue-50 p-1 rounded cursor-pointer text-xs"
-                 data-nav="${page}"
-                 data-product="${escapeHtml(p.name)}"
-                 data-category="${escapeHtml(p.category)}">
-                <div class="flex justify-between items-start">
-                    <span class="truncate">
-                        <strong class="text-indigo-700">${escapeHtml(p.name)}</strong>
-                        <span class="text-gray-500">(${escapeHtml(p.brand)})</span>
-                        <span class="block text-gray-500">
-                            ${p.total_remaining} total · ${p.batch_count} batch${p.batch_count !== 1 ? 'es' : ''} · ${escapeHtml(p.category)}
-                        </span>
-                    </span>
-                    <span class="font-semibold text-red-600 whitespace-nowrap">
-                        ${p.total_remaining}
+            <li class="low-stock-row"
+                data-nav="${page}"
+                data-product="${escapeHtml(p.name)}"
+                data-category="${escapeHtml(p.category)}">
+                <div class="low-stock-row__info">
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <span class="low-stock-row__brand">(${escapeHtml(p.brand)})</span>
+                    <span class="low-stock-row__meta">
+                        ${p.total_remaining} total · ${p.batch_count} ${batchLabel} · ${escapeHtml(p.category)}
                     </span>
                 </div>
-            </div>
+                <span class="low-stock-qty">${p.total_remaining}</span>
+            </li>
         `;
     }
 
     function renderSection(title, items, renderer, emptyText) {
         return `
-            <div class="mb-3">
-                <p class="text-xs font-semibold text-gray-600 mb-1">
-                    ${title} (${items.length})
-                </p>
-                <div class="space-y-1 max-h-48 overflow-y-auto pr-1">
-                    ${items.length
-                        ? items.map(renderer).join('')
-                        : `<div class="text-xs text-gray-400 py-1">${emptyText}</div>`}
-                </div>
+            <div class="low-stock-section">
+                <p class="low-stock-section-title">${title} (${items.length})</p>
+                ${items.length
+                    ? `<ul>${items.map(renderer).join('')}</ul>`
+                    : `<div class="low-stock-empty">${emptyText}</div>`}
             </div>
         `;
     }
 
     function renderSplit(data) {
-        const bl = data.batch_level || { low_stock: [], out_of_stock: [] };
+        const bl = data.batch_level   || { low_stock: [], out_of_stock: [] };
         const pl = data.product_level || { low_stock: [], out_of_stock: [] };
 
         const L = {
@@ -104,17 +90,15 @@
         };
 
         return `
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="bg-white rounded-lg border border-gray-100 p-3">
-                    <h3 class="text-sm font-bold text-indigo-700 mb-2">${L.batchLevel}</h3>
-                    ${renderSection(L.lowBatches, bl.low_stock, batchRow, L.none)}
-                    ${renderSection(L.outBatches, bl.out_of_stock, batchRow, L.none)}
-                </div>
-                <div class="bg-white rounded-lg border border-gray-100 p-3">
-                    <h3 class="text-sm font-bold text-indigo-700 mb-2">${L.productLevel}</h3>
-                    ${renderSection(L.lowProducts, pl.low_stock, productRow, L.none)}
-                    ${renderSection(L.outProducts, pl.out_of_stock, productRow, L.none)}
-                </div>
+            <div data-panel>
+                <h3>${L.batchLevel}</h3>
+                ${renderSection(L.lowBatches, bl.low_stock, batchRow, L.none)}
+                ${renderSection(L.outBatches, bl.out_of_stock, batchRow, L.none)}
+            </div>
+            <div data-panel>
+                <h3>${L.productLevel}</h3>
+                ${renderSection(L.lowProducts, pl.low_stock, productRow, L.none)}
+                ${renderSection(L.outProducts, pl.out_of_stock, productRow, L.none)}
             </div>
         `;
     }
@@ -126,16 +110,16 @@
                 const product = el.dataset.product;
                 const batchId = el.dataset.batchId;
 
-                sessionStorage.setItem('autoOpenProduct', product);
-                sessionStorage.setItem('autoOpenBatches', 'true');
+                try {
+                    sessionStorage.setItem('autoOpenProduct', product);
+                    sessionStorage.setItem('autoOpenBatches', 'true');
+                    if (batchId) {
+                        sessionStorage.setItem('autoHighlightBatch', batchId);
+                    } else {
+                        sessionStorage.removeItem('autoHighlightBatch');
+                    }
+                } catch (e) {}
 
-                if (batchId) {
-                    sessionStorage.setItem('autoHighlightBatch', batchId);
-                } else {
-                    sessionStorage.removeItem('autoHighlightBatch');
-                }
-
-                // Same page → just trigger inline re-open
                 if (window.location.pathname === page) {
                     if (typeof window.triggerAutoOpenInline === 'function') {
                         window.triggerAutoOpenInline();
@@ -184,7 +168,7 @@
             if (body) {
                 const errMsg = _t('products.low_stock.error', 'Could not load low stock data.');
                 body.innerHTML = `
-                    <div class="text-xs text-red-500 text-center py-4">
+                    <div class="low-stock-empty low-stock-error">
                         ⚠️ ${errMsg} ${escapeHtml(e.message || '')}
                     </div>`;
             }

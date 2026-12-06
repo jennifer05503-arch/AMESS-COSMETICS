@@ -1,10 +1,16 @@
 {
-  "name": "TOMFRIMP MOBICOM POS",
-  "short_name": "OX Smart",
-  "start_url": "/",
+  "name": "AMESS Cosmetics POS",
+  "short_name": "AMESS",
+  "description": "Beauty inventory & POS system",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f3f4f6",
-  "theme_color": "#00CFCF",
+  "orientation": "portrait",
+  "background_color": "#F7F4EC",
+  "theme_color": "#C8A24A",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["business", "productivity"],
   "icons": [
     {
       "src": "/static/icons/icon-192.png",
@@ -15,7 +21,28 @@
     {
       "src": "/static/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Today's Sales",
+      "short_name": "Today",
+      "url": "/today-sales",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Products",
+      "short_name": "Products",
+      "url": "/products",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

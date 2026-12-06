@@ -191,16 +191,6 @@ body.dark-theme .li-input:focus {
 body.dark-theme .li-footer a { color: var(--gold-light); }
 .li-footer a:hover { color: var(--gold); text-decoration: underline; }
 
-.li-back {
-    display: inline-block;
-    margin-top: 14px;
-    font-size: 0.74rem;
-    color: var(--text-light);
-    text-decoration: none;
-    transition: color 0.15s;
-}
-.li-back:hover { color: var(--gold); text-decoration: underline; }
-
 /* ---------- Password masking (unchanged) ---------- */
 .masked-password { -webkit-text-security: disc; }
 
@@ -301,7 +291,6 @@ body.dark-theme .li-footer a { color: var(--gold-light); }
                     {{ t("auth.login_no_account") }}
                     <a href="/signup">{{ t("auth.signup_link") }}</a>
                 </p>
-                <a href="/offline/" class="li-back">&larr; Back to mode selection</a>
             </div>
         </div>
     </div>

@@ -202,16 +202,6 @@ body.dark-theme .su select:focus {
 body.dark-theme .su-footer a { color: var(--gold-light); }
 .su-footer a:hover { color: var(--gold); text-decoration: underline; }
 
-.su-back {
-    display: inline-block;
-    margin-top: 14px;
-    font-size: 0.74rem;
-    color: var(--text-light);
-    text-decoration: none;
-    transition: color 0.15s;
-}
-.su-back:hover { color: var(--gold); text-decoration: underline; }
-
 /* ---------- Password masking (unchanged) ---------- */
 .masked-password { -webkit-text-security: disc; }
 
@@ -278,7 +268,6 @@ body.dark-theme .su-footer a { color: var(--gold-light); }
                     {{ t("auth.signup_already") }}
                     <a href="/login">{{ t("auth.login_link") }}</a>
                 </p>
-                <a href="/offline/" class="su-back">&larr; Back to mode selection</a>
             </div>
         </div>
     </div>
