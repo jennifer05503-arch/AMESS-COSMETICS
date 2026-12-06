@@ -1,1418 +1,1174 @@
 {% extends "base.html" %}
 
 {% block content %}
-{# Admin gate — hides cost prices and Update button from normal users #}
+{# Admin gate: hides cost prices and the Update button from normal users #}
 {% set is_admin_user = current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
-{# === i18n + currency + threshold helpers === #}
 {% set CURRENCY  = settings.currency_symbol     if settings else '₵' %}
 {% set THRESHOLD = settings.low_stock_threshold if settings else 10 %}
 
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    ⚠️ You are offline – showing cached accessory products. Deletions will be saved and applied when you reconnect.
-</div>
-
-<!-- Force Refresh / Clear Cache Banner -->
-<div class="bg-white rounded-xl shadow-md p-4 mb-4">
-    <div class="flex items-center justify-between flex-wrap gap-2">
-        <div>
-            <span class="text-sm text-gray-500">💡 Having issues loading data?</span>
-        </div>
-        <div class="flex gap-2 flex-wrap">
-            <button onclick="forceRefresh()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 text-sm">
-                🔄 {{ t('products.force_refresh') }}
-            </button>
-            <button onclick="clearAllLocalData()" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 text-sm">
-                🗑️ {{ t('products.clear_data') }}
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- Header -->
-<div class="bg-white rounded-xl shadow-md p-6 mb-6">
-    <div class="flex items-center gap-2">
-        <h2 class="text-2xl font-bold text-indigo-600 mb-0">📦 {{ t('products.title') }}</h2>
-        <span class="bg-green-100 text-green-800 text-xs font-semibold px-2.5 py-0.5 rounded">{{ t('products.badge.acc') }}</span>
-        <span id="dataSourceBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-100 text-gray-500"></span>
-    </div>
-    <p class="text-gray-600 mt-1">{{ t("products.subtitle_acc") }}</p>
-</div>
-
-<!-- Search Bar with Advanced Options -->
-<div class="mb-4 bg-white rounded-xl shadow-md p-3 md:p-4">
-    <div class="flex flex-col md:flex-row gap-3">
-        <div class="flex-1">
-            <input type="text" id="searchInput" placeholder="🔍 Search by name, brand, category or batch # (e.g. #94)..." 
-                   class="w-full border border-gray-300 rounded-lg px-4 py-2 text-sm md:text-base">
-            <div class="text-xs text-gray-400 mt-1">
-                💡 Tip: Search by batch number (e.g., <span class="font-mono bg-gray-100 px-1 rounded">#94</span> or <span class="font-mono bg-gray-100 px-1 rounded">94</span>)
-            </div>
-        </div>
-        <div class="flex flex-wrap gap-2 items-center">
-            <button id="advancedToggle" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1.5 rounded-lg text-sm">
-                ⚙️ {{ t('products.search.advanced') }}
-            </button>
-            <button id="clearSearchBtn" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-sm hidden">
-                ✕ {{ t('products.search.clear') }}
-            </button>
-        </div>
-    </div>
-    
-    <!-- Advanced Search Options -->
-    <div id="advancedSearch" class="hidden mt-3 pt-3 border-t border-gray-200">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-                <label class="block text-xs font-medium text-gray-700">Search Mode</label>
-                <select id="searchMode" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm">
-                    <option value="contains">Contains (Partial Match)</option>
-                    <option value="exact">Exact Match</option>
-                    <option value="starts">Starts With</option>
-                    <option value="ends">Ends With</option>
-                    <option value="words">All Words (AND)</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-gray-700">Search In</label>
-                <select id="searchField" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm">
-                    <option value="all">All Fields</option>
-                    <option value="name">Product Name</option>
-                    <option value="brand">Brand</option>
-                    <option value="category">Category</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-gray-700">Case Sensitive</label>
-                <select id="caseSensitive" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm">
-                    <option value="false">No</option>
-                    <option value="true">Yes</option>
-                </select>
-            </div>
-            <div class="flex items-end">
-                <button id="applyAdvancedSearch" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-lg text-sm w-full">
-                    🔍 Apply
-                </button>
-            </div>
-        </div>
-        <div class="mt-2 text-xs text-gray-500">
-            💡 Tip: Use "All Words" mode to search for multiple terms (e.g., "samsung screen" finds products with both words)
-        </div>
-    </div>
-</div>
-
-<!-- Summary -->
-<div id="summary" class="mb-4">
-    <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100"
-             title="Every accessory product record in the database. Only in-stock products appear on the sales terminal.">
-            <p class="text-xs text-gray-500">📦 {{ t('products.kpi.products') }}</p>
-            <p id="totalProductsCount" class="text-xl md:text-2xl font-bold text-indigo-600">—</p>
-            <p id="productsInStockNote" class="text-[10px] text-gray-400 mt-0.5"></p>
-        </div>
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100">
-            <p class="text-xs text-gray-500">📦 {{ t('products.kpi.batches') }}</p>
-            <p id="totalBatchesCount" class="text-xl md:text-2xl font-bold text-blue-600">—</p>
-        </div>
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100">
-            <p class="text-xs text-gray-500">📦 {{ t('products.kpi.qty') }}</p>
-            <p id="totalQuantityCount" class="text-xl md:text-2xl font-bold text-teal-600">—</p>
-        </div>
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100">
-            <p class="text-xs text-gray-500">⚠️ {{ t('products.kpi.claimed') }}</p>
-            <p id="totalClaimedCount" class="text-xl md:text-2xl font-bold text-red-600">—</p>
-        </div>
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100">
-            <p class="text-xs text-gray-500">✅ {{ t('products.kpi.good') }}</p>
-            <p id="totalGoodCount" class="text-xl md:text-2xl font-bold text-green-600">—</p>
-        </div>
-        <div class="bg-white rounded-xl shadow-md p-3 text-center border border-gray-100">
-            <p class="text-xs text-gray-500">⚠️ {{ t('products.kpi.low') }}</p>
-            <p id="lowStockCount" class="text-xl md:text-2xl font-bold text-red-600">—</p>
-        </div>
-    </div>
-    <div id="cacheStatus" class="text-xs text-gray-400 mt-2 text-center hidden"></div>
-</div>
-
-<!-- ✅ Split Low Stock Panel (everything that is NOT a Screen) -->
-{% set low_stock_category = 'non-Screen' %}
-{% include '_low_stock_split.html' %}
-
-<!-- Products List (cards) -->
-<div id="productsList" class="space-y-4">
-    <!-- Initial loading state — shown before JS runs and while loadProducts() is fetching -->
-    <div class="flex flex-col items-center justify-center py-12">
-        <div class="loading-spinner"></div>
-        <p class="mt-4 text-gray-500 text-sm">Loading products…</p>
-    </div>
-</div>
-
-<!-- Modal: View Batches (BULLETPROOF v3 — CSS GRID LAYOUT) -->
-<div id="batchModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-60" style="align-items:center; justify-content:center; padding:1rem;">
-    <div id="batchModalInner">
-        <div class="bmi-modal-header">
-            <h3 id="modalTitle">Batches</h3>
-            <button onclick="closeBatchModal()" class="bmi-modal-close">&times;</button>
-        </div>
-        <div class="bmi-modal-searchbar">
-            <div class="bmi-modal-searchbar-row">
-                <div style="flex:1 1 auto; min-width:0;">
-                    <input type="text" id="batchSearchInput" placeholder="🔍 Search batch by ID..." class="bmi-modal-search-input">
-                </div>
-                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-                    <span id="batchCountDisplay" class="bmi-modal-count"></span>
-                    <button onclick="expandAllGroups()" class="bmi-modal-clearbtn" title="Expand all">&#9662; Expand</button>
-                    <button onclick="collapseAllGroups()" class="bmi-modal-clearbtn" title="Collapse all">&#9656; Collapse</button>
-                    <button onclick="clearBatchSearch()" class="bmi-modal-clearbtn hidden" id="clearBatchSearchBtn">✕ Clear</button>
-                </div>
-            </div>
-        </div>
-        <div id="batchList"></div>
-        <div class="bmi-modal-footer">
-            <div style="display:flex; gap:8px;">
-                <button onclick="selectAllBatches()" class="bmi-footer-btn bmi-footer-btn-blue">{{ t('products.batch.select_all') }}</button>
-                <button onclick="deselectAllBatches()" class="bmi-footer-btn bmi-footer-btn-orange">{{ t('products.batch.deselect_all') }}</button>
-            </div>
-            <div style="display:flex; gap:8px;">
-                <button onclick="deleteSelectedBatches()" class="bmi-footer-btn bmi-footer-btn-red">{{ t('products.batch.delete_selected') }}</button>
-                <button onclick="closeBatchModal()" class="bmi-footer-btn bmi-footer-btn-gray">{{ t('products.batch.close') }}</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Modal: Delete Product Options -->
-<div id="deleteProductModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-60 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-        <h3 class="text-xl font-bold mb-2">{{ t('products.delete.title_acc') }}</h3>
-        <p id="deleteProductName" class="mb-4 text-gray-600 text-sm"></p>
-        <button id="deleteKeepBtn" class="w-full bg-green-600 hover:bg-green-700 text-white py-2 rounded mb-2 text-sm">📦 {{ t('products.delete.keep') }}</button>
-        <p class="text-xs text-gray-500 mb-3">✓ Product deleted but sales/purchase history remains<br>✓ Can be restored from Archive</p>
-        <button id="deleteCleanBtn" class="w-full bg-red-600 hover:bg-red-700 text-white py-2 rounded mb-2 text-sm">⚠️ {{ t('products.delete.clean') }}</button>
-        <p class="text-xs text-red-500 mb-3">⚠️ Product AND all history deleted – CANNOT be restored!</p>
-        <button onclick="closeDeleteProductModal()" class="w-full bg-gray-400 hover:bg-gray-500 text-white py-2 rounded text-sm">{{ t('products.delete.cancel') }}</button>
-    </div>
-</div>
-
-<!-- Modal: View Claim Details -->
-<div id="claimModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-60 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl" style="height:90vh; max-height:90vh; display:flex; flex-direction:column; overflow:hidden;">
-        <div class="bg-white p-4 border-b flex justify-between items-center flex-shrink-0">
-            <h3 class="text-xl font-bold" id="claimModalTitle">{{ t('products.claims.title') }}</h3>
-            <button onclick="closeClaimModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div id="claimList" class="p-4 space-y-3 overflow-y-auto flex-1 min-h-0"></div>
-        <div class="bg-white p-4 border-t text-right flex-shrink-0">
-            <button onclick="closeClaimModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded text-sm">Close</button>
-        </div>
-    </div>
-</div>
-
 <style>
-    .z-60 { z-index: 60; }
-    .stock-breakdown {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 0.25rem;
-    }
-    .stock-item {
-        padding: 0.125rem 0.25rem;
-        border-radius: 0.25rem;
-        text-align: center;
-        font-size: 0.7rem;
-    }
-    .stock-total { background: #f3f4f6; }
-    .stock-sold { background: #dbeafe; }
-    .stock-good { background: #d1fae5; }
-    .highlight-match {
-        background-color: #fef08a;
-        padding: 0 2px;
-        border-radius: 2px;
-    }
-    .batch-highlight {
-        border: 3px solid #f59e0b !important;
-        background-color: #fffbeb !important;
-        transition: all 0.3s ease;
-    }
+/* ============================================================
+   AMESS COSMETICS — Products page (shared by both pages)
+   Scoped under .pd. Uses the theme variables from style.css,
+   so light and dark mode both follow the theme.
+   ============================================================ */
+.pd { max-width: 1400px; margin: 0 auto; }
+.pd .hidden { display: none !important; }
 
-    @keyframes loading-rotate {
-        to { transform: rotate(360deg); }
-    }
-    .loading-spinner {
-        width: 48px;
-        height: 48px;
-        border: 4px solid #e5e7eb;
-        border-top-color: #14b8a6;
-        border-radius: 50%;
-        animation: loading-rotate 0.8s linear infinite;
-    }
-    .loading-spinner-sm {
-        display: inline-block;
-        width: 14px;
-        height: 14px;
-        border: 2px solid rgba(148, 163, 184, 0.4);
-        border-top-color: #14b8a6;
-        border-radius: 50%;
-        animation: loading-rotate 0.8s linear infinite;
-        vertical-align: -2px;
-    }
+/* ---------- Header ---------- */
+.pd-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.pd-eyebrow { font-size: 0.68rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold-deep); font-weight: 600; }
+body.dark-theme .pd-eyebrow { color: var(--gold-light); }
+.pd-title { font-family: var(--font-display) !important; font-size: 2.1rem; font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; margin-top: 2px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pd-rule { height: 2px; width: 64px; background: var(--gold-gradient); border-radius: 2px; margin-top: 8px; }
+.pd-lead { margin-top: 8px; font-size: 0.86rem; color: var(--text-light); max-width: 60ch; line-height: 1.5; }
+.pd-help { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-light); }
 
-    @keyframes loading-pulse {
-        0%, 100% { opacity: 0.4; }
-        50% { opacity: 0.9; }
-    }
-    .loading-pulse {
-        animation: loading-pulse 1.4s ease-in-out infinite;
-    }
+.pd-offline { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid #E8B4B4; background: #FBE0E0; color: #8F2A2A; font-size: 0.88rem; }
+body.dark-theme .pd-offline { background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5; }
 
-    body.dark-theme .loading-spinner {
-        border-color: #334155;
-        border-top-color: #00CFCF;
-    }
-    body.dark-theme .loading-spinner-sm {
-        border-color: rgba(100, 116, 139, 0.4);
-        border-top-color: #00CFCF;
-    }
+/* ---------- Panels & fields ---------- */
+.pd-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 1px 3px var(--shadow-color); padding: 18px 20px; margin-bottom: 18px; }
+.pd-panel label { display: block; font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-light); margin-bottom: 5px; }
+.pd-sub { font-size: 0.74rem; color: var(--text-light); margin-top: 6px; line-height: 1.5; }
+.pd-kbd { font-family: ui-monospace, Consolas, monospace; background: var(--hover-bg); border: 1px solid var(--border-color); padding: 0 5px; border-radius: 6px; }
+.pd-searchrow { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.pd-grow { flex: 1 1 320px; min-width: 0; }
+.pd-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding-top: 22px; }
+.pd-adv { margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border-color); }
+.pd-adv__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; align-items: end; }
 
-    #batchModal { position: fixed !important; top:0; left:0; right:0; bottom:0; }
-    #batchModal.hidden { display: none !important; }
-    #batchModal:not(.hidden) { display: flex !important; }
+/* ---------- Buttons ---------- */
+.pd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 16px; border: 1px solid transparent; border-radius: 10px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: filter .15s, box-shadow .15s, background .15s, transform .1s; white-space: nowrap; line-height: 1.2; }
+.pd-btn:active { transform: scale(0.97); }
+.pd-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pd-btn--sm { padding: 6px 11px; font-size: 0.78rem; }
+.pd-btn--gold { background: var(--gold-gradient); color: var(--text-on-gold); }
+.pd-btn--gold:hover { filter: brightness(1.07); box-shadow: 0 4px 12px rgba(200,162,74,.4); }
+.pd-btn--dark { background: #16120B; color: var(--gold-light); border-color: rgba(200,162,74,.35); }
+.pd-btn--dark:hover { background: #2A2315; }
+body.dark-theme .pd-btn--dark { background: #2A2216; }
+body.dark-theme .pd-btn--dark:hover { background: #3A2F1C; }
+.pd-btn--soft { background: var(--hover-bg); color: var(--text-secondary); border-color: var(--border-color); }
+.pd-btn--soft:hover { background: var(--gold-soft); color: var(--text-primary); }
+.pd-btn--ghost { background: transparent; color: var(--gold-deep); border-color: var(--gold); }
+.pd-btn--ghost:hover { background: var(--gold-soft); }
+body.dark-theme .pd-btn--ghost { color: var(--gold-light); }
+.pd-btn--danger { background: var(--danger); color: #fff; }
+.pd-btn--danger:hover { background: #B83636; }
+.pd-btn--success { background: var(--success); color: #fff; }
+.pd-btn--success:hover { background: #2F8056; }
+.pd-link { background: none; border: 0; color: var(--text-light); cursor: pointer; font-size: 0.8rem; font-weight: 600; padding: 4px 8px; border-radius: 8px; }
+.pd-link:hover { color: var(--text-primary); background: var(--hover-bg); }
 
-    #batchModalInner {
-        background: #fff;
-        border-radius: 12px;
-        box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04);
-        width: 100% !important;
-        max-width: 56rem !important;
-        height: 90vh !important;
-        max-height: 90vh !important;
-        display: flex !important;
-        flex-direction: column !important;
-        overflow: hidden !important;
-        box-sizing: border-box !important;
-    }
+/* ---------- Chips ---------- */
+.pd-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+.pd-chip--gold    { background: #F6EBCB; color: #7A5F1F; border-color: #E9D69A; }
+.pd-chip--green   { background: #DDF2E5; color: #1F6B45; border-color: #B7E0C7; }
+.pd-chip--red     { background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA; }
+.pd-chip--plum    { background: #EFE3F3; color: #6B3A7D; border-color: #DBC3E4; }
+.pd-chip--blue    { background: #E1EBF8; color: #2B5C99; border-color: #BFD3EE; }
+.pd-chip--amber   { background: #FAEBC4; color: #7A5A0C; border-color: #EBD28A; }
+.pd-chip--neutral { background: var(--hover-bg); color: var(--text-secondary); border-color: var(--border-color); }
+body.dark-theme .pd-chip--gold    { background: #3A2F14; color: #E6C878; border-color: #5A4820; }
+body.dark-theme .pd-chip--green   { background: #123A28; color: #7FD3A5; border-color: #1F5A3E; }
+body.dark-theme .pd-chip--red     { background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A; }
+body.dark-theme .pd-chip--plum    { background: #35223F; color: #D9B3E8; border-color: #4F3360; }
+body.dark-theme .pd-chip--blue    { background: #17304F; color: #9CC0F0; border-color: #264A78; }
+body.dark-theme .pd-chip--amber   { background: #4A3608; color: #F0CC6A; border-color: #6E5112; }
 
-    .bmi-modal-header {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 16px;
-        border-bottom: 1px solid #e5e7eb;
-        background: #fff;
-    }
-    .bmi-modal-header h3 { font-size: 1.25rem; font-weight: 700; margin: 0; }
-    .bmi-modal-close {
-        border: 0; background: transparent; cursor: pointer;
-        color: #6b7280; font-size: 1.75rem; line-height: 1; padding: 0 4px;
-    }
-    .bmi-modal-close:hover { color: #111827; }
+.pd .v-good { color: var(--success) !important; }
+.pd .v-bad  { color: var(--danger) !important; }
+.pd .v-blue { color: var(--info) !important; }
+.pd .v-warn { color: #C98A12 !important; }
+body.dark-theme .pd .v-warn { color: #F0CC6A !important; }
 
-    .bmi-modal-searchbar {
-        flex: 0 0 auto;
-        padding: 16px;
-        border-bottom: 1px solid #e5e7eb;
-        background: #f9fafb;
-    }
-    .bmi-modal-searchbar-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-    .bmi-modal-search-input {
-        width: 100%;
-        border: 1px solid #d1d5db;
-        border-radius: 8px;
-        padding: 8px 12px;
-        font-size: 0.875rem;
-        outline: none;
-        box-sizing: border-box;
-    }
-    .bmi-modal-search-input:focus { border-color: #60a5fa; }
-    .bmi-modal-count { font-size: 0.875rem; color: #4b5563; font-weight: 500; }
-    .bmi-modal-clearbtn {
-        border: 0; background: transparent; cursor: pointer;
-        color: #6b7280; font-size: 0.875rem;
-    }
-    .bmi-modal-clearbtn:hover { color: #111827; }
-    .bmi-modal-clearbtn.hidden { display: none !important; }
+/* ---------- KPI strip ---------- */
+.pd-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.pd-kpi { background: var(--bg-card); border: 1px solid var(--border-color); border-top: 3px solid var(--gold); border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px var(--shadow-color); }
+.pd-kpi--red { border-top-color: var(--danger); }
+.pd-kpi--green { border-top-color: var(--success); }
+.pd-kpi__label { display: block; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-light); }
+.pd-kpi__value { display: block; font-size: 1.7rem; font-weight: 700; line-height: 1.2; margin-top: 4px; color: var(--text-primary); }
+.pd-kpi__note { display: block; font-size: 0.68rem; color: var(--text-light); margin-top: 2px; min-height: 1em; }
+.pd-pulse { animation: pdPulse 1.4s ease-in-out infinite; }
+@keyframes pdPulse { 0%, 100% { opacity: .4; } 50% { opacity: .9; } }
 
-    #batchList {
-        flex: 1 1 0 !important;
-        min-height: 0 !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        padding: 16px !important;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 12px !important;
-        box-sizing: border-box !important;
-        width: 100% !important;
-    }
+/* ---------- Product cards ---------- */
+.pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.pd-card { background: var(--bg-card); border: 1px solid var(--border-color); border-left: 4px solid var(--gold); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; transition: box-shadow .2s, border-color .2s; }
+.pd-card:hover { box-shadow: 0 6px 18px var(--shadow-color); border-color: rgba(200,162,74,.55); border-left-color: var(--gold); }
+.pd-card--claimed { border-left-color: var(--danger); }
+.pd-card--out { border-left-color: var(--text-light); }
+.pd-card--hit { box-shadow: 0 0 0 3px var(--gold); }
+.pd-card__name { font-size: 1.08rem; font-weight: 700; margin: 0; color: var(--text-primary); line-height: 1.3; }
+.pd-card__name small { font-weight: 500; color: var(--text-light); font-size: 0.85rem; }
+.pd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pd-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pd-tile { background: var(--hover-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 6px 8px; text-align: center; }
+.pd-tile__label { display: block; font-size: 0.64rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-light); }
+.pd-tile__value { display: block; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); }
+.pd-money { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.84rem; color: var(--text-secondary); }
+.pd-money b { color: var(--text-primary); font-weight: 600; }
+.pd-note { font-size: 0.74rem; color: var(--text-light); }
+.pd-note--red { color: var(--danger); }
+.pd-card__actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
+.pd-empty { grid-column: 1 / -1; text-align: center; padding: 44px 16px; color: var(--text-light); }
+.pd-empty__icon { font-size: 2.2rem; display: block; margin-bottom: 8px; opacity: .7; }
+.pd-loading { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; padding: 48px 0; color: var(--text-light); font-size: 0.86rem; gap: 14px; }
+.pd-spinner { width: 40px; height: 40px; border: 4px solid var(--border-color); border-top-color: var(--gold); border-radius: 50%; animation: pdSpin .8s linear infinite; }
+@keyframes pdSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pd-spinner, .pd-pulse { animation-duration: 3s; } }
 
-    .batch-item {
-        display: grid !important;
-        grid-template-columns: 20px minmax(0, 1fr) !important;
-        column-gap: 10px !important;
-        align-items: start !important;
-        padding: 12px !important;
-        border: 1px solid #e5e7eb !important;
-        border-radius: 8px !important;
-        background: #fff !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        box-sizing: border-box !important;
-    }
-    .batch-item:hover { background: #f9fafb !important; }
+/* ---------- Modals ---------- */
+.pd-modal { position: fixed; inset: 0; background: rgba(10,8,4,.62); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 900; }
+.pd-modal--claims { z-index: 910; }
+.pd-modal--top { z-index: 920; }
+.pd-modal__box { background: var(--bg-card); color: var(--text-primary); border-radius: 18px; border-top: 4px solid var(--gold); width: 100%; max-width: 460px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+.pd-modal__box--lg { max-width: 860px; height: 90vh; }
+.pd-modal__box--md { max-width: 680px; height: 90vh; }
+.pd-modal__head { flex-shrink: 0; padding: 14px 18px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pd-modal__head h3 { font-size: 1.15rem; margin: 0; font-family: var(--font-display); letter-spacing: .02em; }
+.pd-modal__x { background: none; border: 0; font-size: 1.6rem; line-height: 1; color: var(--text-light); cursor: pointer; padding: 0 6px; border-radius: 8px; }
+.pd-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.pd-modal__bar { flex-shrink: 0; padding: 12px 18px; border-bottom: 1px solid var(--border-color); background: var(--hover-bg); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pd-modal__bar input { flex: 1 1 200px; min-width: 0; }
+.pd-modal__body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.pd-modal__foot { flex-shrink: 0; padding: 12px 18px; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pd-count { font-size: 0.82rem; color: var(--text-light); font-weight: 600; }
+.pd-choice { display: flex; flex-direction: column; gap: 6px; }
+.pd-choice p { font-size: 0.76rem; color: var(--text-light); margin: 0 0 8px; line-height: 1.6; }
 
-    .batch-item-checkbox {
-        width: 16px !important;
-        height: 16px !important;
-        margin: 4px 0 0 0 !important;
-        cursor: pointer;
-        align-self: start !important;
-    }
+/* ---------- Price groups & batches ---------- */
+.pd-group { border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; flex-shrink: 0; background: var(--bg-card); }
+.pd-group__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; background: var(--hover-bg); cursor: pointer; user-select: none; min-height: 44px; }
+.pd-group__head:hover { background: var(--gold-soft); }
+.pd-group__chev { display: inline-block; width: 14px; text-align: center; color: var(--gold-deep); transition: transform .2s; transform: rotate(90deg); }
+body.dark-theme .pd-group__chev { color: var(--gold-light); }
+.pd-group.is-collapsed .pd-group__chev { transform: rotate(0deg); }
+.pd-group__title { font-weight: 700; font-size: 0.9rem; color: var(--text-primary); min-width: 0; }
+.pd-group__spacer { flex: 1 1 auto; }
+.pd-group__body { padding: 10px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-color); }
+.pd-group.is-collapsed .pd-group__body { display: none; }
+.pd-mini { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 560px) { .pd-mini { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pd-tiles { gap: 6px; } }
+.pd-mini__cell { background: var(--hover-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 3px 4px; text-align: center; min-width: 0; }
+.pd-mini__cell--click { cursor: pointer; }
+.pd-mini__cell--click:hover { background: var(--gold-soft); }
+.pd-mini__label { display: block; font-size: 0.62rem; color: var(--text-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-mini__value { display: block; font-weight: 700; font-size: 0.9rem; }
+.pd-batch { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-card); }
+.pd-batch.is-flash { box-shadow: 0 0 0 3px var(--gold); background: var(--gold-soft); }
+.pd-batch input[type=checkbox] { width: 16px; height: 16px; margin-top: 4px; cursor: pointer; accent-color: var(--gold); }
+.pd-batch__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.pd-batch__id { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 700; }
+.pd-batch__date { font-size: 0.74rem; color: var(--text-light); margin-bottom: 8px; }
+.pd-batch .pd-money { margin-top: 8px; }
 
-    .batch-item-body {
-        min-width: 0 !important;
-        font-size: 0.875rem;
-        line-height: 1.35;
-        box-sizing: border-box;
-    }
+.pd-claim { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border-color); font-size: 0.84rem; }
+.pd-claim--active { background: rgba(214,69,69,.08); border-color: rgba(214,69,69,.35); }
+.pd-claim--done { background: rgba(62,155,106,.1); border-color: rgba(62,155,106,.35); }
+.pd-claim__row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pd-claim h4 { font-size: 0.9rem; font-weight: 700; margin: 6px 0; }
 
-    .batch-item-header {
-        display: flex !important;
-        flex-wrap: wrap !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        gap: 6px !important;
-        margin-bottom: 6px !important;
-    }
-    .batch-item-title {
-        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-        min-width: 0;
-    }
-    .batch-item-title strong { color: #4f46e5; }
-    .batch-item-actions {
-        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-        flex-shrink: 0;
-    }
-    .batch-status-pill { font-size: 0.75rem; font-weight: 600; }
-    .batch-claim-badge {
-        display: inline-block;
-        font-size: 0.7rem;
-        background: #fee2e2;
-        color: #991b1b;
-        padding: 1px 6px;
-        border-radius: 4px;
-    }
-    .batch-item-date {
-        font-size: 0.75rem;
-        color: #9ca3af;
-        margin-bottom: 6px;
-    }
+/* ---------- Toast ---------- */
+#pdToasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 950; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+.pd-toast { background: #16120B; color: #EFE6D0; border: 1px solid rgba(200,162,74,.45); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 14px; font-size: 0.86rem; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: pdIn .25s ease; pointer-events: auto; }
+.pd-toast--ok { border-left-color: var(--success); }
+.pd-toast--warn { border-left-color: var(--warning); }
+.pd-toast--err { border-left-color: var(--danger); }
+@keyframes pdIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 
-    .batch-item-stats {
-        display: grid !important;
-        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-        gap: 4px !important;
-        margin-bottom: 6px !important;
-    }
-    .batch-stat {
-        background: #f3f4f6;
-        border-radius: 4px;
-        padding: 2px 4px;
-        text-align: center;
-        min-width: 0;
-        overflow: hidden;
-        box-sizing: border-box;
-    }
-    .batch-stat-label {
-        display: block;
-        color: #6b7280;
-        font-size: 0.65rem;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .batch-stat-value { font-weight: 700; white-space: nowrap; }
-    .batch-stat.sold { background: #eff6ff; }
-    .batch-stat.sold .batch-stat-value { color: #2563eb; }
-    .batch-stat.sold.clickable { cursor: pointer; }
-    .batch-stat.sold.clickable:hover { background: #dbeafe; }
-    .batch-stat.claimed { background: #fef2f2; }
-    .batch-stat.claimed .batch-stat-value { color: #dc2626; }
-    .batch-stat.good { background: #ecfdf5; }
-    .batch-stat.good .batch-stat-value { color: #16a34a; }
-
-    .batch-item-prices {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 4px !important;
-    }
-    .batch-price {
-        background: #f9fafb;
-        border-radius: 4px;
-        padding: 2px 6px;
-        font-size: 0.7rem;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .batch-price.full { grid-column: 1 / -1; }
-
-    .batch-btn {
-        display: inline-flex !important;
-        align-items: center !important;
-        gap: 4px !important;
-        border: 0 !important;
-        border-radius: 4px !important;
-        padding: 4px 8px !important;
-        font-size: 0.75rem !important;
-        color: #fff !important;
-        cursor: pointer !important;
-        line-height: 1.1 !important;
-        font-weight: 500 !important;
-    }
-    .batch-btn-claims { background: #ef4444 !important; }
-    .batch-btn-claims:hover { background: #dc2626 !important; }
-    .batch-btn-update { background: #eab308 !important; }
-    .batch-btn-update:hover { background: #ca8a04 !important; }
-
-    .bmi-modal-footer {
-        flex: 0 0 auto;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        justify-content: space-between;
-        padding: 16px;
-        border-top: 1px solid #e5e7eb;
-        background: #fff;
-    }
-    .bmi-footer-btn {
-        border: 0; border-radius: 6px; padding: 8px 14px;
-        color: #fff; font-size: 0.875rem; cursor: pointer;
-    }
-    .bmi-footer-btn-blue   { background: #3b82f6; }
-    .bmi-footer-btn-blue:hover   { background: #2563eb; }
-    .bmi-footer-btn-orange { background: #f97316; }
-    .bmi-footer-btn-orange:hover { background: #ea580c; }
-    .bmi-footer-btn-red    { background: #dc2626; }
-    .bmi-footer-btn-red:hover    { background: #b91c1c; }
-    .bmi-footer-btn-gray   { background: #9ca3af; }
-    .bmi-footer-btn-gray:hover   { background: #6b7280; }
-
-    @media (max-width: 640px) {
-        .batch-item-stats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-        .batch-item-prices { grid-template-columns: 1fr !important; }
-    }
-
-    /* PRODUCTS_GROUPED_V1 — collapsible price groups */
-    .batch-group { border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; overflow: hidden; box-sizing: border-box; width: 100%; flex-shrink: 0; }
-    .batch-group-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #f8fafc; cursor: pointer; user-select: none; min-height: 44px; box-sizing: border-box; flex-wrap: wrap; }
-    .batch-group-header:hover { background: #f1f5f9; }
-    .batch-group:not(.is-collapsed) .batch-group-header { border-bottom: 1px solid #e5e7eb; }
-    .batch-group-chevron { display: inline-block; width: 14px; text-align: center; color: #64748b; font-size: 0.85rem; flex-shrink: 0; }
-    .batch-group-title-text { color: #4f46e5; font-size: 0.9rem; font-weight: 600; flex-shrink: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .batch-group-count { display: inline-block; font-size: 0.7rem; background: #e0e7ff; color: #3730a3; padding: 2px 8px; border-radius: 10px; font-weight: 600; flex-shrink: 0; }
-    .batch-group-spacer { flex: 1 1 auto; min-width: 4px; }
-    .batch-group-body { display: block; padding: 10px; background: #fbfdff; box-sizing: border-box; flex-shrink: 0; }
-    .batch-group-body.collapsed { display: none !important; }
-    .batch-group-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-bottom: 10px; }
-    .batch-group-list { display: flex; flex-direction: column; gap: 8px; }
-    .batch-group-list > .batch-item { flex-shrink: 0; }
+@media (max-width: 640px) {
+    .pd-title { font-size: 1.6rem; }
+    .pd-panel { padding: 14px; }
+    .pd-toolbar { padding-top: 0; }
+    .pd-modal { padding: 8px; }
+}
 </style>
 
+<div id="productsPage" class="pd" data-mode="accessory" data-currency="{{ CURRENCY }}" data-threshold="{{ THRESHOLD }}" data-admin="{{ 'true' if is_admin_user else 'false' }}">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="pd-offline hidden">⚠️ You are offline – showing cached accessory products. Deletions will be saved and applied when you reconnect.</div>
+
+    <!-- Header -->
+    <header class="pd-head">
+        <div>
+            <div class="pd-eyebrow">Inventory</div>
+            <h1 class="pd-title">{{ t('products.title') }} <span class="pd-chip pd-chip--gold" style="font-family:var(--app-font-family); letter-spacing:0;">{{ app_settings.accessory_label if app_settings and app_settings.accessory_label else "Accessories" }}</span> <span id="dataSourceBadge" class="pd-chip pd-chip--neutral" style="font-family:ui-monospace,Consolas,monospace; letter-spacing:0;"></span></h1>
+            <div class="pd-rule"></div>
+            <p class="pd-lead">{{ t("products.subtitle_acc") }}</p>
+        </div>
+        <div class="pd-help">
+            <span>💡 Having issues loading data?</span>
+            <button type="button" class="pd-btn pd-btn--soft pd-btn--sm" data-act="force-refresh">🔄 {{ t('products.force_refresh') }}</button>
+            <button type="button" class="pd-btn pd-btn--danger pd-btn--sm" data-act="clear-local">🗑️ {{ t('products.clear_data') }}</button>
+        </div>
+    </header>
+
+    <!-- Search -->
+    <section class="pd-panel">
+        <div class="pd-searchrow">
+            <div class="pd-grow">
+                <label for="searchInput">Search (name / brand / category / batch #)</label>
+                <input type="text" id="searchInput" placeholder="🔍 Type to filter or enter batch # (e.g. #94)…" autocomplete="off">
+                <div class="pd-sub">💡 Tip: search by batch number, e.g. <span class="pd-kbd">#94</span> or <span class="pd-kbd">94</span></div>
+            </div>
+            <div class="pd-toolbar">
+                <button type="button" id="advancedToggle" class="pd-btn pd-btn--soft" data-act="adv-toggle">⚙️ {{ t('products.search.advanced') }}</button>
+                <button type="button" id="clearSearchBtn" class="pd-btn pd-btn--danger hidden" data-act="clear-search">✕ {{ t('products.search.clear') }}</button>
+            </div>
+        </div>
+        <div id="advancedSearch" class="pd-adv hidden">
+            <div class="pd-adv__grid">
+                <div>
+                    <label for="searchMode">Search Mode</label>
+                    <select id="searchMode">
+                        <option value="contains">Contains (Partial Match)</option>
+                        <option value="exact">Exact Match</option>
+                        <option value="starts">Starts With</option>
+                        <option value="ends">Ends With</option>
+                        <option value="words">All Words (AND)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="searchField">Search In</label>
+                    <select id="searchField">
+                        <option value="all">All Fields</option>
+                        <option value="name">Product Name</option>
+                        <option value="brand">Brand</option>
+                        <option value="category">Category</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="caseSensitive">Case Sensitive</label>
+                    <select id="caseSensitive">
+                        <option value="false">No</option>
+                        <option value="true">Yes</option>
+                    </select>
+                </div>
+                <div>
+                    <button type="button" id="applyAdvancedSearch" class="pd-btn pd-btn--gold" style="width:100%;" data-act="apply-search">🔍 Apply</button>
+                </div>
+            </div>
+            <div class="pd-sub">💡 Tip: use “All Words” to match several terms, e.g. “shea butter” finds products containing both words.</div>
+        </div>
+    </section>
+
+    <!-- KPI strip -->
+    <div id="summary" class="pd-kpis">
+        <div class="pd-kpi" title="Every product record. Only in-stock products appear on the sales terminal.">
+            <span class="pd-kpi__label">📦 {{ t('products.kpi.products') }}</span>
+            <span id="totalProductsCount" class="pd-kpi__value">—</span>
+            <span id="productsInStockNote" class="pd-kpi__note"></span>
+        </div>
+        <div class="pd-kpi">
+            <span class="pd-kpi__label">🗂️ {{ t('products.kpi.batches') }}</span>
+            <span id="totalBatchesCount" class="pd-kpi__value">—</span>
+            <span class="pd-kpi__note"></span>
+        </div>
+        <div class="pd-kpi">
+            <span class="pd-kpi__label">🧾 {{ t('products.kpi.qty') }}</span>
+            <span id="totalQuantityCount" class="pd-kpi__value">—</span>
+            <span class="pd-kpi__note"></span>
+        </div>
+        <div class="pd-kpi pd-kpi--red">
+            <span class="pd-kpi__label">⚠️ {{ t('products.kpi.claimed') }}</span>
+            <span id="totalClaimedCount" class="pd-kpi__value v-bad">—</span>
+            <span class="pd-kpi__note"></span>
+        </div>
+        <div class="pd-kpi pd-kpi--green">
+            <span class="pd-kpi__label">✅ {{ t('products.kpi.good') }}</span>
+            <span id="totalGoodCount" class="pd-kpi__value v-good">—</span>
+            <span class="pd-kpi__note"></span>
+        </div>
+        <div class="pd-kpi pd-kpi--red">
+            <span class="pd-kpi__label">📉 {{ t('products.kpi.low') }}</span>
+            <span id="lowStockCount" class="pd-kpi__value v-bad">—</span>
+            <span class="pd-kpi__note"></span>
+        </div>
+    </div>
+    <div id="cacheStatus" class="pd-sub hidden" style="text-align:center;"></div>
+
+    <!-- Split low stock panel -->
+    {% set low_stock_category = 'non-Screen' %}
+    {% include '_low_stock_split.html' %}
+
+    <!-- Products -->
+    <section id="productsList" class="pd-grid">
+        <div class="pd-loading"><div class="pd-spinner"></div><span>Loading products…</span></div>
+    </section>
+
+    <!-- Batches modal -->
+    <div id="batchModal" class="pd-modal hidden">
+        <div class="pd-modal__box pd-modal__box--lg">
+            <div class="pd-modal__head">
+                <h3 id="modalTitle">Batches</h3>
+                <button type="button" class="pd-modal__x" data-act="close-batch" aria-label="Close">&times;</button>
+            </div>
+            <div class="pd-modal__bar">
+                <input type="text" id="batchSearchInput" placeholder="🔍 Search batch by ID…" autocomplete="off">
+                <span id="batchCountDisplay" class="pd-count"></span>
+                <button type="button" class="pd-link" data-act="expand-all">▾ Expand</button>
+                <button type="button" class="pd-link" data-act="collapse-all">▸ Collapse</button>
+                <button type="button" id="clearBatchSearchBtn" class="pd-link hidden" data-act="clear-batch-search">✕ Clear</button>
+            </div>
+            <div id="batchList" class="pd-modal__body"></div>
+            <div class="pd-modal__foot">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="pd-btn pd-btn--dark pd-btn--sm" data-act="select-all">{{ t('products.batch.select_all') }}</button>
+                    <button type="button" class="pd-btn pd-btn--soft pd-btn--sm" data-act="deselect-all">{{ t('products.batch.deselect_all') }}</button>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="pd-btn pd-btn--danger pd-btn--sm" data-act="delete-batches">{{ t('products.batch.delete_selected') }}</button>
+                    <button type="button" class="pd-btn pd-btn--soft pd-btn--sm" data-act="close-batch">{{ t('products.batch.close') }}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete modal (used for one product or for selected batches) -->
+    <div id="deleteModal" class="pd-modal pd-modal--top hidden">
+        <div class="pd-modal__box">
+            <div class="pd-modal__head"><h3 id="deleteTitle">{{ t('products.delete.title_acc') }}</h3></div>
+            <div class="pd-modal__body">
+                <p id="deleteTargetText" style="font-size:0.9rem; color:var(--text-secondary); word-break:break-word;"></p>
+                <div class="pd-choice">
+                    <button type="button" class="pd-btn pd-btn--success" data-act="delete-keep">📦 {{ t('products.delete.keep') }}</button>
+                    <p>✓ Deleted, but sales and purchase history stay<br>✓ Can be restored from Archive</p>
+                </div>
+                <div class="pd-choice">
+                    <button type="button" class="pd-btn pd-btn--danger" data-act="delete-clean">⚠️ {{ t('products.delete.clean') }}</button>
+                    <p class="pd-note--red">Deletes the item and all of its history. This cannot be undone.</p>
+                </div>
+            </div>
+            <div class="pd-modal__foot" style="justify-content:flex-end;">
+                <button type="button" class="pd-btn pd-btn--soft" data-act="close-delete">{{ t('products.delete.cancel') }}</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Claims modal -->
+    <div id="claimModal" class="pd-modal pd-modal--claims hidden">
+        <div class="pd-modal__box pd-modal__box--md">
+            <div class="pd-modal__head">
+                <h3 id="claimModalTitle">{{ t('products.claims.title') }}</h3>
+                <button type="button" class="pd-modal__x" data-act="close-claim" aria-label="Close">&times;</button>
+            </div>
+            <div id="claimList" class="pd-modal__body"></div>
+            <div class="pd-modal__foot" style="justify-content:flex-end;">
+                <button type="button" class="pd-btn pd-btn--soft" data-act="close-claim">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="pdToasts" aria-live="polite"></div>
+</div>
+
 <script>
-    // ============================================================
-    //  ADMIN GATE — set server-side, read client-side
-    //  Hides cost prices + Update button for non-admins.
-    // ============================================================
-    window.IS_ADMIN = {{ 'true' if is_admin_user else 'false' }};
+/* ============================================================
+   AMESS COSMETICS — Products page logic (shared by both pages)
+   No Jinja in this block. Currency, threshold, admin flag and
+   page type are read from data-* attributes on #productsPage;
+   translations come from the window.t() helper in base.html.
+   ============================================================ */
+(function () {
+    'use strict';
 
-    // Currency + threshold from server-rendered settings
-    const CURRENCY = '{{ settings.currency_symbol if settings else "₵" }}';
-    const LOW_STOCK_THRESHOLD = {{ settings.low_stock_threshold if settings else 10 }};
-    function safeMoney(v, d = 2) { return CURRENCY + safeToFixed(v, d); }
+    var $ = function (id) { return document.getElementById(id); };
+    var PAGE = $('productsPage');
+    if (!PAGE) return;
 
-    // ============================================================
-    //  APK GATE — the single flag that decides offline behavior
-    //
-    //  Web / PWA users: IS_APK = false. They never touch Dexie for
-    //    reads. The service worker caches the app shell; the data
-    //    comes from /api/* or nothing (if offline).
-    //
-    //  APK users: IS_APK = true. OX_DATA is the Dexie adapter.
-    //    Reads never touch the network; the sync engine keeps Dexie
-    //    fresh in the background. Fully offline-capable.
-    // ============================================================
-    const IS_APK = (typeof OX_ENV !== 'undefined') && !!OX_ENV.useLocalDb;
+    var IS_SCREEN = PAGE.getAttribute('data-mode') === 'screen';
+    var CURRENCY  = PAGE.getAttribute('data-currency') || '₵';
+    var THRESHOLD = parseInt(PAGE.getAttribute('data-threshold'), 10) || 10;
+    var IS_ADMIN  = PAGE.getAttribute('data-admin') === 'true';
+    var IS_APK    = !!(window.OX_ENV && window.OX_ENV.useLocalDb);
+    var SUMMARY_KEY = IS_SCREEN ? 'screen_summary_collapsed' : 'accessory_summary_collapsed';
+    var PURCHASE_URL = IS_SCREEN ? '/purchases/screens' : '/purchases';
+    var SALES_URL    = IS_SCREEN ? '/today-sales/screens' : '/today-sales';
+    var KPI_IDS = ['totalProductsCount', 'totalBatchesCount', 'totalQuantityCount', 'totalClaimedCount', 'totalGoodCount', 'lowStockCount'];
 
-    // ============================================================
-    //  i18n — server-rendered strings for JS-rendered content
-    //  Static HTML uses server-rendered t(); this handles card + batch rows
-    //  that are built inside JS template literals.
-    // ============================================================
-    const T = {
-        category:        '{{ t("products.card.category")|e }}',
-        total_stock:     '{{ t("products.card.total_stock")|e }}',
-        cost:            '{{ t("products.card.cost")|e }}',
-        selling:         '{{ t("products.card.selling")|e }}',
-        discount:        '{{ t("products.card.discount")|e }}',
-        good_units:      '{{ t("products.card.good_units", n="__N__")|e }}',
-        in_stock:        '{{ t("products.card.in_stock")|e }}',
-        out_of_stock:    '{{ t("products.card.out_of_stock")|e }}',
-        view_batches:    '{{ t("products.card.view_batches")|e }}',
-        delete_product:  '{{ t("products.card.delete_product")|e }}',
-        empty_none:      '{{ t("products.empty.none", "No products found.")|e }}',
-        b_in_stock:      '{{ t("products.batch.in_stock")|e }}',
-        b_depleted:      '{{ t("products.batch.depleted")|e }}',
-        b_total:         '{{ t("products.batch.total")|e }}',
-        b_sold:          '{{ t("products.batch.sold")|e }}',
-        b_remaining:     '{{ t("products.batch.remaining")|e }}',
-        b_claimed:       '{{ t("products.batch.claimed")|e }}',
-        b_good:          '{{ t("products.batch.good")|e }}',
-        b_claims:        '{{ t("products.batch.claims")|e }}',
-        b_update:        '{{ t("products.batch.update")|e }}',
-        b_no_batches:    '{{ t("products.batch.no_batches", "No batches available.")|e }}',
-        claims_title:    '{{ t("products.claims.title")|e }}',
-    };
-    function tt(k, fb) {
-        const v = T[k];
-        if (v && v.length && v !== k) return v;
-        return fb || k;
+    function getDb() { return (typeof db !== 'undefined' && db) ? db : null; }
+    function labels() { return window.CAT_LABELS || { alSing: 'Accessory', slSing: 'Screen' }; }
+    function catSingular() { return IS_SCREEN ? labels().slSing : labels().alSing; }
+
+    // translation with a plain-English fallback
+    function L(key, fb) {
+        var v = (typeof window.t === 'function') ? window.t(key) : key;
+        return (v && v !== key) ? v : fb;
     }
 
-    // Show which source is active (helpful during testing)
-    document.addEventListener('DOMContentLoaded', () => {
-        const b = document.getElementById('dataSourceBadge');
-        if (b) b.textContent = IS_APK ? 'APK · Dexie' : 'Web · API';
-    });
+    // ---------- helpers ----------
+    function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function safeToFixed(v, d) { return num(v).toFixed(d == null ? 2 : d); }
+    function money(v) { return CURRENCY + safeToFixed(v); }
+    function esc(str) {
+        if (str === null || str === undefined || str === '') return '';
+        return String(str).replace(/[&<>"']/g, function (m) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+        });
+    }
+    function fmtDate(s) { if (!s) return 'No date'; var d = new Date(s); return isNaN(d.getTime()) ? 'No date' : d.toLocaleString(); }
 
-    // ---------- Safe number formatting ----------
-    function safeToFixed(val, decimals = 2) {
-        const num = parseFloat(val);
-        return isNaN(num) ? '0.00' : num.toFixed(decimals);
+    function toast(msg, type) {
+        var box = $('pdToasts');
+        if (!box) { alert(msg); return; }
+        var el = document.createElement('div');
+        el.className = 'pd-toast' + (type === 'ok' ? ' pd-toast--ok' : type === 'warn' ? ' pd-toast--warn' : type === 'err' ? ' pd-toast--err' : '');
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(function () {
+            el.style.transition = 'opacity .3s';
+            el.style.opacity = '0';
+            setTimeout(function () { el.remove(); }, 320);
+        }, type === 'err' ? 6500 : 3800);
     }
 
-    // ---------- Offline helpers ----------
+    var timers = {};
+    function debounce(key, fn, ms) { clearTimeout(timers[key]); timers[key] = setTimeout(fn, ms); }
+
+    // ---------- state ----------
+    var currentProducts = [];
+    var currentBatches = [];
+    var batchLookup = {};
+    var batchProductName = '';
+    var isLoading = false;
+    var reloadQueued = false;
+    var deleteTarget = null;       // { kind: 'product', id, name } | { kind: 'batches', ids: [] }
+    var lastAutoBatch = null;
+    var DELETE_TITLE_DEFAULT = $('deleteTitle') ? $('deleteTitle').innerHTML : '';
+
+    // ---------- offline helpers ----------
     function savePendingBatchDeletion(batchId, deleteType) {
         if (typeof savePendingOperation === 'function') {
             savePendingOperation('batches_delete', 'delete', batchId, { deleteType: deleteType });
+        } else {
+            var p = JSON.parse(localStorage.getItem('pendingBatchDeletions') || '[]');
+            p.push({ id: Date.now() + '_' + Math.random().toString(36).slice(2, 7), batchId: batchId, deleteType: deleteType, timestamp: new Date().toISOString() });
+            localStorage.setItem('pendingBatchDeletions', JSON.stringify(p));
+            if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
         }
     }
-
     function savePendingProductDeletion(productId, deleteType) {
         if (typeof savePendingOperation === 'function') {
             savePendingOperation('products', 'delete', productId, { deleteType: deleteType });
+        } else {
+            var p = JSON.parse(localStorage.getItem('pendingProductDeletions') || '[]');
+            p.push({ id: Date.now() + '_' + Math.random().toString(36).slice(2, 7), productId: productId, deleteType: deleteType, timestamp: new Date().toISOString() });
+            localStorage.setItem('pendingProductDeletions', JSON.stringify(p));
+            if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
         }
     }
-
     window.savePendingBatchDeletion = savePendingBatchDeletion;
     window.savePendingProductDeletion = savePendingProductDeletion;
 
-    // ---------- Force refresh & clear cache ----------
-    function forceRefresh() {
+    // ---------- offline banner ----------
+    function updateOfflineBanner() {
+        var b = $('offlineBanner');
+        if (b) b.classList.toggle('hidden', navigator.onLine);
+    }
+
+    // ---------- search helpers ----------
+    function matchesSearch(value, term, mode, cs) {
+        if (!value) return false;
+        var s = value, t = term;
+        if (!cs) { s = s.toLowerCase(); t = t.toLowerCase(); }
+        switch (mode) {
+            case 'exact':  return s === t;
+            case 'starts': return s.indexOf(t) === 0;
+            case 'ends':   return s.length >= t.length && s.slice(s.length - t.length) === t;
+            case 'words':  return t.split(/\s+/).filter(Boolean).every(function (w) { return s.indexOf(w) !== -1; });
+            default:       return s.indexOf(t) !== -1;
+        }
+    }
+    function searchableText(p, field) {
+        switch (field) {
+            case 'name':     return p.name || '';
+            case 'brand':    return p.brand || '';
+            case 'category': return p.category || '';
+            default: return [p.name || '', p.brand || '', p.category || ''].join(' ');
+        }
+    }
+
+    // ============================================================
+    // LOADING STATE + KPIs
+    // ============================================================
+    function showLoadingState() {
+        var list = $('productsList');
+        if (list) list.innerHTML = '<div class="pd-loading"><div class="pd-spinner"></div><span>Loading products…</span></div>';
+        KPI_IDS.forEach(function (id) {
+            var el = $(id);
+            if (el) { el.textContent = '—'; el.classList.add('pd-pulse'); }
+        });
+        var note = $('productsInStockNote');
+        if (note) note.textContent = '';
+    }
+    function clearPulse() {
+        KPI_IDS.forEach(function (id) { var el = $(id); if (el) el.classList.remove('pd-pulse'); });
+    }
+
+    function updateSummary(list) {
+        var batches = 0, qty = 0, claimed = 0, inStock = 0, out = 0;
+        list.forEach(function (p) {
+            var stock = p.stock || 0;
+            if (stock > 0) inStock++; else out++;
+            qty += stock;
+            if (p.batches && p.batches.length) {
+                batches += p.batches.length;
+                p.batches.forEach(function (b) { claimed += b.claimed_quantity || 0; });
+            } else if (stock > 0) batches += 1;
+        });
+        $('totalProductsCount').textContent = list.length || 0;
+        var note = $('productsInStockNote');
+        if (note) {
+            note.textContent = inStock + ' in stock · ' + out + ' out of stock';
+            note.title = 'Sales terminal shows only the ' + inStock + ' in-stock products.';
+        }
+        $('totalBatchesCount').textContent = batches || 0;
+        $('totalQuantityCount').textContent = qty || 0;
+        $('totalClaimedCount').textContent = claimed || 0;
+        $('totalGoodCount').textContent = Math.max(qty - claimed, 0) || 0;
+    }
+
+    async function loadLowStockCount() {
+        var el = $('lowStockCount');
+        try {
+            var data = null;
+            if (IS_SCREEN) {
+                if (navigator.onLine) {
+                    var res = await fetch('/api/low_stock/split?category=Screen');
+                    if (res.ok) data = await res.json();
+                }
+            } else if ((navigator.onLine || IS_APK) && typeof OX_DATA !== 'undefined') {
+                data = await OX_DATA.lowStock.split({ category: 'non-Screen' });
+            }
+            if (data && data.success && data.product_level) {
+                el.textContent = data.product_level.counts.low_stock || 0;
+                return;
+            }
+        } catch (e) { console.warn('Could not load low stock count:', e); }
+
+        if (IS_SCREEN || IS_APK) {
+            var low = 0;
+            currentProducts.forEach(function (p) { var s = p.stock || 0; if (s > 0 && s <= THRESHOLD) low++; });
+            el.textContent = low;
+        } else {
+            el.textContent = '—';   // web, offline: no local data to count
+        }
+    }
+
+    // ============================================================
+    // DATA LOADING
+    //   Screens:     API first, Dexie fallback
+    //   Accessories: OX_DATA provider (API on web, Dexie on APK)
+    // ============================================================
+    async function storeProductsInDexie(products) {
+        var d = getDb();
+        if (!d) return;
+        try {
+            await d.products.bulkPut(products.map(function (p) {
+                return {
+                    id: p.product_id || p.id, product_id: p.product_id || p.id,
+                    name: p.name, brand: p.brand, category: p.category || 'Screen',
+                    cost_price: p.cost_price, selling_price: p.selling_price,
+                    stock: p.stock, discount: p.discount || 0, batches: p.batches || []
+                };
+            }));
+            var all = [];
+            products.forEach(function (p) {
+                (p.batches || []).forEach(function (b) {
+                    all.push({
+                        id: b.batch_id, product_id: p.product_id || p.id,
+                        quantity: b.quantity || b.batch_quantity, remaining_quantity: b.remaining_quantity,
+                        cost_price: b.cost_price, selling_price: b.selling_price, discount: b.discount || 0,
+                        claimed_quantity: b.claimed_quantity || 0, sold_quantity: b.sold_quantity || 0,
+                        date: b.date, action: b.action || '', source: b.source || '', is_faulty: b.is_faulty || false
+                    });
+                });
+            });
+            if (all.length) await d.batches.bulkPut(all);
+        } catch (e) { console.warn('Failed to store in Dexie:', e); }
+    }
+
+    async function fetchProducts() {
+        if (IS_SCREEN) {
+            if (navigator.onLine) {
+                try {
+                    var res = await fetch('/api/products?category=Screen');
+                    if (res.ok) {
+                        var data = await res.json();
+                        if (data && Array.isArray(data.products)) {
+                            if (data.products.length) await storeProductsInDexie(data.products);
+                            return data.products;
+                        }
+                    }
+                } catch (e) { console.warn('API failed, using Dexie fallback'); }
+            }
+            var d = getDb();
+            if (d) {
+                try {
+                    return await d.products.where('category').equals('Screen').toArray();
+                } catch (e) {
+                    try { return (await d.products.toArray()).filter(function (p) { return p.category === 'Screen'; }); } catch (e2) {}
+                }
+            }
+            return [];
+        }
+
+        if ((navigator.onLine || IS_APK) && typeof OX_DATA !== 'undefined') {
+            try {
+                var data2 = await OX_DATA.products.list({ exclude_category: 'Screen' });
+                if (data2 && Array.isArray(data2.products)) return data2.products;
+            } catch (e) { console.warn('OX_DATA fetch failed:', e); }
+        }
+        // Last-resort Dexie read is for the APK only; web users get the API or nothing.
+        var d2 = getDb();
+        if (IS_APK && d2) {
+            try {
+                return (await d2.products.toArray()).filter(function (p) { return (p.category || '').toLowerCase() !== 'screen'; });
+            } catch (e) { console.warn('Failed to read from Dexie:', e); }
+        }
+        return [];
+    }
+
+    // The argument is ignored on purpose: base.html calls loadProducts(true) after syncs.
+    async function loadProducts() {
+        if (isLoading) { reloadQueued = true; return; }
+        isLoading = true;
+        updateOfflineBanner();
+        showLoadingState();
+        try {
+            currentProducts = await fetchProducts();
+            clearPulse();
+            updateSummary(currentProducts);
+            applySearch();
+            await loadLowStockCount();
+            autoOpenBatches();
+        } catch (e) {
+            console.error('loadProducts failed:', e);
+            clearPulse();
+            toast('Could not load products. Check your connection and try again.', 'err');
+        }
+        isLoading = false;
+        if (reloadQueued) { reloadQueued = false; loadProducts(); }
+    }
+
+    // ============================================================
+    // PRODUCT CARDS
+    // ============================================================
+    function cardHtml(p, kw) {
+        var stock = p.stock || 0, claimed = 0, batches = p.batches || [];
+        batches.forEach(function (b) { claimed += b.claimed_quantity || 0; });
+        var good = Math.max(stock - claimed, 0);
+        var id = p.product_id || p.id;
+        var hit = false;
+        if (kw) {
+            var n = parseInt(String(kw).replace('#', ''), 10);
+            hit = batches.some(function (b) { return b.batch_id === n; });
+        }
+        var state = stock <= 0 ? ' pd-card--out' : (claimed > 0 ? ' pd-card--claimed' : '');
+        var low = stock > 0 && stock <= THRESHOLD;
+
+        var chips =
+            '<span class="pd-chip pd-chip--neutral">' + esc(p.category) + '</span>' +
+            (stock > 0
+                ? '<span class="pd-chip pd-chip--green">● ' + esc(L('products.card.in_stock', 'In stock')) + '</span>'
+                : '<span class="pd-chip pd-chip--red">● ' + esc(L('products.card.out_of_stock', 'Out of stock')) + '</span>') +
+            (low ? '<span class="pd-chip pd-chip--amber">Low stock</span>' : '') +
+            (claimed > 0 ? '<span class="pd-chip pd-chip--red">⚠️ ' + claimed + ' Claimed</span>' : '') +
+            (batches.length ? '<span class="pd-chip pd-chip--blue">' + batches.length + ' batch' + (batches.length !== 1 ? 'es' : '') + '</span>' : '') +
+            (hit ? '<span class="pd-chip pd-chip--gold">🔍 Batch match</span>' : '');
+
+        var goodText = L('products.card.good_units', '{n} good units').replace('{n}', good);
+
+        return '<article class="pd-card' + state + (hit ? ' pd-card--hit' : '') + '" data-product-id="' + esc(id) + '">' +
+            '<div>' +
+                '<h3 class="pd-card__name">' + esc(p.name) + ' <small>(' + esc(p.brand) + ')</small></h3>' +
+                '<div class="pd-chips">' + chips + '</div>' +
+            '</div>' +
+            '<div class="pd-tiles">' +
+                '<div class="pd-tile"><span class="pd-tile__label">' + esc(L('products.card.total_stock', 'Total stock')) + '</span><span class="pd-tile__value">' + stock + '</span></div>' +
+                '<div class="pd-tile"><span class="pd-tile__label">Claimed</span><span class="pd-tile__value ' + (claimed > 0 ? 'v-bad' : '') + '">' + claimed + '</span></div>' +
+                '<div class="pd-tile"><span class="pd-tile__label">✅ Good</span><span class="pd-tile__value v-good">' + good + '</span></div>' +
+            '</div>' +
+            '<div class="pd-money">' +
+                (IS_ADMIN ? '<span>' + esc(L('products.card.cost', 'Cost')) + ' <b>' + money(p.cost_price) + '</b></span>' : '') +
+                '<span>' + esc(L('products.card.selling', 'Selling')) + ' <b>' + money(p.selling_price) + '</b></span>' +
+                '<span>' + esc(L('products.card.discount', 'Discount')) + ' <b>' + money(p.discount) + '</b></span>' +
+            '</div>' +
+            '<div class="pd-note v-good" style="font-weight:600;">✅ ' + esc(goodText) + '</div>' +
+            (claimed > 0 ? '<div class="pd-note pd-note--red">⚠️ ' + claimed + ' units claimed as faulty</div>' : '') +
+            (hit ? '<div class="pd-note v-warn">🔍 Contains batch #' + esc(String(kw).replace('#', '')) + '</div>' : '') +
+            '<div class="pd-card__actions">' +
+                '<button type="button" class="pd-btn pd-btn--dark pd-btn--sm" data-act="view-batches" data-id="' + esc(id) + '">' + esc(L('products.card.view_batches', 'View batches')) + '</button>' +
+                '<button type="button" class="pd-btn pd-btn--danger pd-btn--sm" data-act="delete-product" data-id="' + esc(id) + '">' + esc(L('products.card.delete_product', 'Delete')) + '</button>' +
+            '</div>' +
+        '</article>';
+    }
+
+    function renderProducts(products, kw) {
+        var box = $('productsList');
+        if (!products || !products.length) {
+            var msg = kw ? 'No products found with batch #' + String(kw).replace('#', '') : L('products.empty.none', 'No products found.');
+            box.innerHTML = '<div class="pd-empty"><span class="pd-empty__icon">🧴</span>' + esc(msg) + '</div>';
+            return;
+        }
+        box.innerHTML = products.map(function (p) { return cardHtml(p, kw); }).join('');
+    }
+
+    function findProduct(id) {
+        var n = parseInt(id, 10);
+        return currentProducts.find(function (p) { return (p.product_id || p.id) === n; });
+    }
+
+    // ============================================================
+    // SEARCH
+    // ============================================================
+    function applySearch(opts) {
+        opts = opts || {};
+        var keyword = $('searchInput').value.trim();
+        var mode = $('searchMode').value;
+        var field = $('searchField').value;
+        var cs = $('caseSensitive').value === 'true';
+        var list = currentProducts;
+
+        if (keyword && /^#?\d+$/.test(keyword)) {
+            var batchNum = parseInt(keyword.replace('#', ''), 10);
+            var hits = currentProducts.filter(function (p) { return p.batches && p.batches.some(function (b) { return b.batch_id === batchNum; }); });
+            if (hits.length) {
+                renderProducts(hits, keyword);
+                $('clearSearchBtn').classList.remove('hidden');
+                // open the batch modal once per search term, and only when the person asks for it
+                if (opts.openBatch && lastAutoBatch !== keyword) {
+                    lastAutoBatch = keyword;
+                    var pr = hits[0];
+                    setTimeout(function () {
+                        openBatches(pr.product_id || pr.id, pr.name, pr.batches || []);
+                        highlightBatch(batchNum);
+                    }, 250);
+                }
+                return;
+            }
+        }
+        if (keyword) {
+            list = currentProducts.filter(function (p) { return matchesSearch(searchableText(p, field), keyword, mode, cs); });
+        } else {
+            lastAutoBatch = null;
+        }
+        renderProducts(list);
+        $('clearSearchBtn').classList.toggle('hidden', !keyword);
+    }
+
+    // ============================================================
+    // BATCH MODAL
+    // ============================================================
+    function openBatches(productId, productName, batches) {
+        currentBatches = batches || [];
+        batchProductName = productName;
+        var total = currentBatches.length;
+        var groups = (window.groupBatchesByPrice && total) ? window.groupBatchesByPrice(currentBatches).length : total;
+        $('modalTitle').textContent = 'Batches for ' + productName + ' (' + groups + ' group' + (groups !== 1 ? 's' : '') + ' · ' + total + ' batch' + (total !== 1 ? 'es' : '') + ')';
+        $('batchSearchInput').value = '';
+        $('clearBatchSearchBtn').classList.add('hidden');
+        renderBatchList(currentBatches);
+        updateBatchCount(total, total);
+        $('batchModal').classList.remove('hidden');
+    }
+
+    function batchHtml(b) {
+        var claimed = b.claimed_quantity || 0;
+        var total = b.quantity || 0, rem = b.remaining_quantity || 0;
+        var good = Math.max(rem - claimed, 0);
+        var sold = (typeof b.sold_quantity === 'number') ? b.sold_quantity : Math.max(total - rem, 0);
+        var inStock = rem > 0;
+        return '<div class="pd-batch" data-batch-id="' + esc(b.batch_id) + '">' +
+            '<input type="checkbox" class="pd-batch-cb" data-batch-id="' + esc(b.batch_id) + '" aria-label="Select batch ' + esc(b.batch_id) + '">' +
+            '<div>' +
+                '<div class="pd-batch__top">' +
+                    '<div class="pd-batch__id"><span>Batch #' + esc(b.batch_id) + '</span>' + (claimed > 0 ? '<span class="pd-chip pd-chip--red">' + claimed + ' Claimed</span>' : '') + '</div>' +
+                    '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">' +
+                        '<span class="pd-chip ' + (inStock ? 'pd-chip--green' : 'pd-chip--red') + '">' + esc(inStock ? L('products.batch.in_stock', 'In stock') : L('products.batch.depleted', 'Depleted')) + '</span>' +
+                        (claimed > 0 ? '<button type="button" class="pd-btn pd-btn--soft pd-btn--sm" data-act="view-claims" data-id="' + esc(b.batch_id) + '">' + esc(L('products.batch.claims', 'Claims')) + '</button>' : '') +
+                        (IS_ADMIN ? '<button type="button" class="pd-btn pd-btn--gold pd-btn--sm" data-act="goto-update" data-id="' + esc(b.batch_id) + '">' + esc(L('products.batch.update', 'Update')) + '</button>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="pd-batch__date">' + esc(fmtDate(b.date)) + '</div>' +
+                '<div class="pd-mini">' +
+                    miniCell(L('products.batch.total', 'Total'), total) +
+                    miniCell(L('products.batch.sold', 'Sold'), sold, 'v-blue', 'goto-sales', b.batch_id) +
+                    miniCell(L('products.batch.remaining', 'Remaining'), rem) +
+                    miniCell(L('products.batch.claimed', 'Claimed'), claimed, claimed > 0 ? 'v-bad' : '') +
+                    miniCell(L('products.batch.good', 'Good'), good, 'v-good') +
+                '</div>' +
+                '<div class="pd-money">' +
+                    (IS_ADMIN ? '<span>Cost <b>' + money(b.cost_price) + '</b></span>' : '') +
+                    '<span>Selling <b>' + money(b.selling_price) + '</b></span>' +
+                    (b.discount > 0 ? '<span>Discount <b>' + money(b.discount) + '</b></span>' : '') +
+                '</div>' +
+                (claimed > 0 ? '<div class="pd-note pd-note--red" style="margin-top:6px;">' + claimed + ' units claimed as faulty</div>' : '') +
+            '</div>' +
+        '</div>';
+    }
+    function miniCell(label, value, cls, act, id) {
+        var click = act ? ' pd-mini__cell--click" data-act="' + act + '" data-id="' + esc(id) : '';
+        return '<div class="pd-mini__cell' + click + '"><span class="pd-mini__label">' + esc(label) + '</span><span class="pd-mini__value ' + (cls || '') + '">' + esc(value) + '</span></div>';
+    }
+
+    function renderBatchList(batches) {
+        var box = $('batchList');
+        batchLookup = {};
+        if (!batches || !batches.length) {
+            box.innerHTML = '<div class="pd-empty">' + esc(L('products.batch.no_batches', 'No batches available.')) + '</div>';
+            return;
+        }
+        batches.forEach(function (b) { batchLookup[b.batch_id] = b; });
+        if (typeof window.groupBatchesByPrice !== 'function') {
+            box.innerHTML = batches.map(batchHtml).join('');
+            return;
+        }
+        var groups = window.groupBatchesByPrice(batches);
+        var single = groups.length === 1;
+        box.innerHTML = groups.map(function (g, i) {
+            var anyStock = g.batches.some(function (b) { return (b.remaining_quantity || 0) > 0; });
+            var anyClaims = g.batches.some(function (b) { return (b.claimed_quantity || 0) > 0; });
+            var n = g.batches.length;
+            return '<div class="pd-group' + (single ? '' : ' is-collapsed') + '" data-group="g' + i + '">' +
+                '<div class="pd-group__head" data-act="toggle-group" data-key="g' + i + '">' +
+                    '<span class="pd-group__chev">▸</span>' +
+                    '<span class="pd-group__title">Cost ' + money(g.cost_price) + ' / Selling ' + money(g.selling_price) + '</span>' +
+                    '<span class="pd-chip pd-chip--blue">' + n + ' batch' + (n !== 1 ? 'es' : '') + '</span>' +
+                    (anyClaims ? '<span class="pd-chip pd-chip--red">Has claims</span>' : '') +
+                    '<span class="pd-group__spacer"></span>' +
+                    '<span class="pd-chip ' + (anyStock ? 'pd-chip--green' : 'pd-chip--red') + '">' + (anyStock ? 'In stock' : 'Depleted') + '</span>' +
+                '</div>' +
+                '<div class="pd-group__body">' +
+                    '<div class="pd-mini">' +
+                        miniCell(L('products.batch.total', 'Total'), g.totals.quantity) +
+                        miniCell(L('products.batch.sold', 'Sold'), g.totals.sold, 'v-blue') +
+                        miniCell(L('products.batch.remaining', 'Remaining'), g.totals.remaining) +
+                        miniCell(L('products.batch.claimed', 'Claimed'), g.totals.claimed, g.totals.claimed > 0 ? 'v-bad' : '') +
+                        miniCell(L('products.batch.good', 'Good'), g.totals.good, 'v-good') +
+                    '</div>' +
+                    g.batches.map(batchHtml).join('') +
+                '</div>' +
+            '</div>';
+        }).join('');
+    }
+
+    function setAllGroups(collapsed) {
+        document.querySelectorAll('#batchList .pd-group').forEach(function (g) { g.classList.toggle('is-collapsed', collapsed); });
+    }
+    function highlightBatch(batchId) {
+        setTimeout(function () {
+            var el = document.querySelector('#batchList .pd-batch[data-batch-id="' + batchId + '"]');
+            if (!el) return;
+            var grp = el.closest('.pd-group');
+            if (grp) grp.classList.remove('is-collapsed');   // reveal it if its price group is folded
+            el.classList.add('is-flash');
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(function () { el.classList.remove('is-flash'); }, 4000);
+        }, 350);
+    }
+    function updateBatchCount(shown, total) {
+        var d = $('batchCountDisplay');
+        var s = total !== 1 ? 'es' : '';
+        d.textContent = (shown === total) ? total + ' batch' + s : shown + ' of ' + total + ' batch' + s;
+    }
+    function filterBatches() {
+        var kw = $('batchSearchInput').value.trim().toLowerCase();
+        $('clearBatchSearchBtn').classList.toggle('hidden', !kw);
+        var list = kw ? currentBatches.filter(function (b) { return b.batch_id && String(b.batch_id).indexOf(kw) !== -1; }) : currentBatches;
+        renderBatchList(list);
+        updateBatchCount(list.length, currentBatches.length);
+    }
+    function closeBatchModal() {
+        $('batchModal').classList.add('hidden');
+        $('batchSearchInput').value = '';
+        $('clearBatchSearchBtn').classList.add('hidden');
+    }
+    function setAllChecks(v) { document.querySelectorAll('#batchList .pd-batch-cb').forEach(function (c) { c.checked = v; }); }
+
+    // ============================================================
+    // DELETE (one product, or the selected batches)
+    // ============================================================
+    function openDeleteModal() { $('deleteModal').classList.remove('hidden'); }
+    function closeDeleteModal() {
+        $('deleteModal').classList.add('hidden');
+        $('deleteTitle').innerHTML = DELETE_TITLE_DEFAULT;
+        deleteTarget = null;
+    }
+    function askDeleteProduct(id) {
+        var p = findProduct(id);
+        deleteTarget = { kind: 'product', id: parseInt(id, 10), name: p ? p.name : 'Unknown' };
+        $('deleteTitle').innerHTML = DELETE_TITLE_DEFAULT;
+        $('deleteTargetText').textContent = catSingular() + ' product: ' + deleteTarget.name;
+        openDeleteModal();
+    }
+    function askDeleteBatches() {
+        var ids = [];
+        document.querySelectorAll('#batchList .pd-batch-cb:checked').forEach(function (c) { ids.push(parseInt(c.getAttribute('data-batch-id'), 10)); });
+        if (!ids.length) { toast('Select at least one batch first.', 'warn'); return; }
+        deleteTarget = { kind: 'batches', ids: ids };
+        $('deleteTitle').textContent = '🗑️ Delete ' + ids.length + ' batch' + (ids.length !== 1 ? 'es' : '');
+        $('deleteTargetText').textContent = 'Choose what happens to the history of the selected batches.';
+        openDeleteModal();
+    }
+
+    async function performDelete(type) {
+        var target = deleteTarget;
+        if (!target) return;
+
+        if (target.kind === 'product') {
+            try {
+                var res = await fetch('/api/products/' + target.id + '?type=' + type, { method: 'DELETE' });
+                var data = await res.json();
+                if (data.success) {
+                    toast(catSingular() + ' product ' + (type === 'clean' ? 'permanently deleted.' : 'deleted. History kept.'), 'ok');
+                    closeDeleteModal();
+                    loadProducts();
+                } else {
+                    toast('Error: ' + data.error, 'err');
+                }
+            } catch (err) {
+                savePendingProductDeletion(target.id, type);
+                toast('You are offline. The deletion is saved and will apply when you reconnect.', 'warn');
+                closeDeleteModal();
+                loadProducts();
+            }
+            return;
+        }
+
+        var ok = 0, queued = 0;
+        for (var i = 0; i < target.ids.length; i++) {
+            try {
+                var r = await fetch('/api/batches/' + target.ids[i] + '?type=' + type, { method: 'DELETE' });
+                if (r.ok) ok++;
+                else { var d = await r.json(); throw new Error(d.error || 'Unknown error'); }
+            } catch (err) {
+                savePendingBatchDeletion(target.ids[i], type);
+                queued++;
+            }
+        }
+        closeDeleteModal();
+        closeBatchModal();
+        toast(ok + ' batch(es) deleted' + (queued ? ', ' + queued + ' saved to apply when you reconnect.' : '.'), queued ? 'warn' : 'ok');
+        loadProducts();
+    }
+
+    // ============================================================
+    // CLAIMS
+    // ============================================================
+    function claimHtml(c, done) {
+        return '<div class="pd-claim ' + (done ? 'pd-claim--done' : 'pd-claim--active') + '">' +
+            '<div class="pd-claim__row">' +
+                '<span class="pd-chip ' + (done ? 'pd-chip--green' : 'pd-chip--red') + '">#' + esc(c.id) + '</span>' +
+                '<span class="pd-chip pd-chip--neutral">' + esc(c.issue_type) + '</span>' +
+                '<b>' + esc(c.quantity) + ' units</b>' +
+                '<span class="pd-chip ' + (done ? 'pd-chip--green' : 'pd-chip--red') + '" style="margin-left:auto;">' + (done ? 'Resolved' : 'Active') + '</span>' +
+            '</div>' +
+            (c.description ? '<div class="pd-note" style="margin-top:6px;">📝 ' + esc(c.description) + '</div>' : '') +
+            '<div class="pd-note">📅 ' + esc(fmtDate(c.created_at)) + '</div>' +
+        '</div>';
+    }
+
+    async function viewBatchClaims(batchId) {
+        var b = batchLookup[batchId] || null;
+        var name = batchProductName || 'Unknown product';
+        try {
+            var res = await fetch('/api/claims');
+            var data = await res.json();
+            if (!data.success) { toast('Could not load claims.', 'err'); return; }
+            var claims = data.claims.filter(function (c) { return c.batch_id === batchId; });
+            var original = b ? b.quantity : 0, remaining = b ? b.remaining_quantity : 0;
+            var activeQty = claims.filter(function (c) { return c.status === 'active'; }).reduce(function (s, c) { return s + c.quantity; }, 0);
+            var good = Math.max(remaining - activeQty, 0), sold = original - remaining;
+
+            var html = '<div class="pd-sec pd-tiles">' +
+                '<div class="pd-tile"><span class="pd-tile__label">Total</span><span class="pd-tile__value">' + original + '</span></div>' +
+                '<div class="pd-tile"><span class="pd-tile__label">Sold</span><span class="pd-tile__value v-blue">' + sold + '</span></div>' +
+                '<div class="pd-tile"><span class="pd-tile__label">✅ Good</span><span class="pd-tile__value v-good">' + good + '</span></div>' +
+            '</div>';
+
+            if (!claims.length) {
+                html += '<div class="pd-empty">No claims filed for this batch.<div class="pd-sub">All ' + remaining + ' units are good stock.</div></div>';
+            } else {
+                var act = claims.filter(function (c) { return c.status === 'active'; });
+                var res2 = claims.filter(function (c) { return c.status === 'resolved'; });
+                var byDate = function (a, b2) { return new Date(b2.created_at) - new Date(a.created_at); };
+                if (act.length) html += '<h4 class="v-bad" style="font-weight:700;">⚠️ Active claims (' + act.length + ')</h4>' + act.sort(byDate).map(function (c) { return claimHtml(c, false); }).join('');
+                if (res2.length) html += '<h4 class="v-good" style="font-weight:700; margin-top:6px;">✅ Resolved claims (' + res2.length + ')</h4>' + res2.sort(byDate).map(function (c) { return claimHtml(c, true); }).join('');
+            }
+            $('claimList').innerHTML = html;
+            $('claimModalTitle').textContent = '📋 ' + name + ' · Batch #' + batchId;
+            $('claimModal').classList.remove('hidden');
+        } catch (e) {
+            toast('Could not load claims: ' + e.message, 'err');
+        }
+    }
+
+    // ============================================================
+    // AUTO-OPEN (sessionStorage hand-off from other pages)
+    // ============================================================
+    function clearAutoOpen() {
+        sessionStorage.removeItem('autoOpenBatches');
+        sessionStorage.removeItem('autoOpenProduct');
+        sessionStorage.removeItem('autoHighlightBatch');
+    }
+    function autoOpenBatches() {
+        if (sessionStorage.getItem('autoOpenBatches') !== 'true') return;
+        var name = sessionStorage.getItem('autoOpenProduct');
+        var hl = sessionStorage.getItem('autoHighlightBatch');
+        if (!name) return;
+        setTimeout(function () {
+            var cards = document.querySelectorAll('#productsList .pd-card');
+            for (var i = 0; i < cards.length; i++) {
+                var h = cards[i].querySelector('.pd-card__name');
+                if (h && h.textContent.trim().indexOf(name) === 0) {
+                    var btn = cards[i].querySelector('[data-act="view-batches"]');
+                    if (btn) btn.click();
+                    if (hl) highlightBatch(hl);
+                    break;
+                }
+            }
+            clearAutoOpen();
+        }, 400);
+    }
+    window.triggerAutoOpenInline = autoOpenBatches;
+
+    // ============================================================
+    // FORCE REFRESH / CLEAR LOCAL DATA
+    // ============================================================
+    async function forceRefresh() {
+        if (!navigator.onLine) { toast('You are offline. Connect to the internet to reload from the server.', 'warn'); return; }
         if (!confirm('⚠️ This will clear your local cache and reload all data from the server.\n\nContinue?')) return;
         try {
-            if (IS_APK && typeof db !== 'undefined' && db) {
-                db.products.clear();
-                db.batches.clear();
+            var d = getDb();
+            if (d && (IS_SCREEN || IS_APK)) {
+                await d.products.clear();
+                await d.batches.clear();
+                if (IS_APK && typeof pullData === 'function') await pullData();   // refill Dexie before reading it
             }
-            loadProducts(true);
-            alert('✅ Cache cleared. Data reloaded from server.');
+            await loadProducts();
+            toast('✅ Cache cleared. Data reloaded from server.', 'ok');
         } catch (e) {
-            alert('❌ Failed to clear cache. Please try refreshing the page.');
+            console.error(e);
+            toast('❌ Failed to clear cache. Please try refreshing the page.', 'err');
         }
     }
 
     function clearAllLocalData() {
         if (!confirm('⚠️⚠️⚠️ WARNING: This will delete ALL locally stored data.\n\nContinue?')) return;
         try {
-            const keysToKeep = ['ox_user', 'pin_unlocked', 'app_version', 'accessory_summary_collapsed'];
-            Object.keys(localStorage).forEach(key => { if (!keysToKeep.includes(key)) localStorage.removeItem(key); });
-            if (IS_APK && typeof db !== 'undefined' && db) db.delete().catch(()=>{});
-            sessionStorage.removeItem('autoOpenBatches');
-            sessionStorage.removeItem('autoOpenProduct');
-            sessionStorage.removeItem('autoHighlightBatch');
-            alert('✅ All local data cleared. Refreshing page...');
-            location.reload();
+            // keep the session so this does not log you out
+            var keep = ['ox_user', 'ox_shell_user', 'ox_api_token', 'pin_unlocked', 'app_version', SUMMARY_KEY];
+            Object.keys(localStorage).forEach(function (k) { if (keep.indexOf(k) === -1) localStorage.removeItem(k); });
+            clearAutoOpen();
+            toast('✅ All local data cleared. Refreshing page…', 'ok');
+            var d = getDb();
+            var reload = function () { setTimeout(function () { location.reload(); }, 700); };
+            if (d) d.delete().then(reload).catch(reload); else reload();
         } catch (e) {
-            alert('❌ Failed to clear data. Please try refreshing the page.');
-        }
-    }
-
-    window.forceRefresh = forceRefresh;
-    window.clearAllLocalData = clearAllLocalData;
-
-    // ---------- Main variables ----------
-    let currentProducts = [];
-    let currentProductIdForDelete = null;
-    let currentBatchSelections = [];
-    let currentBatchModalProductName = "";
-    let currentBatches = [];
-    let batchLookup = {};
-    let isLoading = false;
-    let searchMode = 'contains';
-    let searchField = 'all';
-    let caseSensitive = false;
-
-    // ---------- Utilities ----------
-    function escapeHtml(str) {
-        if (!str && str !== 0) return '';
-        return String(str).replace(/[&<>"']/g, function(m) {
-            if (m === '&') return '&amp;';
-            if (m === '<') return '&lt;';
-            if (m === '>') return '&gt;';
-            if (m === '"') return '&quot;';
-            if (m === "'") return '&#39;';
-            return m;
-        });
-    }
-
-    function navigateToPurchase(batchId) {
-        window.open(`/purchases?edit_batch=${batchId}`, '_blank');
-    }
-    function navigateToBatchSales(batchId) {
-        if (!batchId) return;
-        window.open(`/today-sales?batch_id=${batchId}`, '_blank');
-    }
-
-    // ---------- Search helpers ----------
-    function matchesSearch(value, searchTerm, mode, cs) {
-        if (!value) return false;
-        let s = value, t = searchTerm;
-        if (!cs) { s = s.toLowerCase(); t = t.toLowerCase(); }
-        switch(mode) {
-            case 'exact': return s === t;
-            case 'starts': return s.startsWith(t);
-            case 'ends': return s.endsWith(t);
-            case 'words': return t.split(/\s+/).filter(Boolean).every(w => s.includes(w));
-            default: return s.includes(t);
-        }
-    }
-    function getSearchableText(p, field) {
-        switch(field) {
-            case 'name': return p.name || '';
-            case 'brand': return p.brand || '';
-            case 'category': return p.category || '';
-            default: return [p.name||'', p.brand||'', p.category||''].join(' ');
+            toast('❌ Failed to clear data. Please try refreshing the page.', 'err');
         }
     }
 
     // ============================================================
-    //  LOADING STATE
+    // EVENTS
     // ============================================================
-    function showLoadingState() {
-        const list = document.getElementById('productsList');
-        if (list) {
-            list.innerHTML = `
-                <div class="flex flex-col items-center justify-center py-12">
-                    <div class="loading-spinner"></div>
-                    <p class="mt-4 text-gray-500 text-sm">Loading products…</p>
-                </div>
-            `;
+    function handleAction(el) {
+        var act = el.getAttribute('data-act');
+        var id = el.getAttribute('data-id');
+        switch (act) {
+            case 'force-refresh':  forceRefresh(); break;
+            case 'clear-local':    clearAllLocalData(); break;
+            case 'adv-toggle':     $('advancedSearch').classList.toggle('hidden'); break;
+            case 'apply-search':   applySearch({ openBatch: true }); break;
+            case 'clear-search':   $('searchInput').value = ''; applySearch(); break;
+            case 'view-batches':
+                var p = findProduct(id);
+                if (!p) { toast('Product data not found. Please refresh and try again.', 'warn'); break; }
+                openBatches(parseInt(id, 10), p.name, p.batches || []);
+                break;
+            case 'delete-product': askDeleteProduct(id); break;
+            case 'close-batch':    closeBatchModal(); break;
+            case 'expand-all':     setAllGroups(false); break;
+            case 'collapse-all':   setAllGroups(true); break;
+            case 'select-all':     setAllChecks(true); break;
+            case 'deselect-all':   setAllChecks(false); break;
+            case 'delete-batches': askDeleteBatches(); break;
+            case 'clear-batch-search': $('batchSearchInput').value = ''; filterBatches(); break;
+            case 'toggle-group':
+                var g = document.querySelector('#batchList .pd-group[data-group="' + el.getAttribute('data-key') + '"]');
+                if (g) g.classList.toggle('is-collapsed');
+                break;
+            case 'view-claims':    viewBatchClaims(parseInt(id, 10)); break;
+            case 'close-claim':    $('claimModal').classList.add('hidden'); break;
+            case 'goto-update':    window.open(PURCHASE_URL + '?edit_batch=' + id, '_blank'); break;
+            case 'goto-sales':     window.open(SALES_URL + '?batch_id=' + id, '_blank'); break;
+            case 'delete-keep':    performDelete('keep'); break;
+            case 'delete-clean':   performDelete('clean'); break;
+            case 'close-delete':   closeDeleteModal(); break;
         }
-        const summaryIds = ['totalProductsCount','totalBatchesCount','totalQuantityCount','totalClaimedCount','totalGoodCount','lowStockCount'];
-        summaryIds.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) {
-                el.textContent = '—';
-                el.classList.add('loading-pulse');
+    }
+
+    function init() {
+        $('searchInput').addEventListener('input', function () { debounce('search', function () { applySearch({ openBatch: true }); }, 300); });
+        $('searchInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') applySearch({ openBatch: true }); });
+        $('batchSearchInput').addEventListener('input', filterBatches);
+
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            // click on the dark backdrop closes the batch and claims modals
+            if (t.id === 'batchModal') { closeBatchModal(); return; }
+            if (t.id === 'claimModal') { $('claimModal').classList.add('hidden'); return; }
+            var actEl = t.closest('[data-act]');
+            if (actEl && PAGE.contains(actEl)) {
+                // a click on a checkbox inside a row should not trigger anything else
+                handleAction(actEl);
             }
         });
-        const noteEl = document.getElementById('productsInStockNote');
-        if (noteEl) noteEl.textContent = '';
-    }
-
-    function clearLoadingPulse() {
-        const summaryIds = ['totalProductsCount','totalBatchesCount','totalQuantityCount','totalClaimedCount','totalGoodCount','lowStockCount'];
-        summaryIds.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.classList.remove('loading-pulse');
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            // close the top-most modal only
+            if (!$('deleteModal').classList.contains('hidden')) { closeDeleteModal(); return; }
+            if (!$('claimModal').classList.contains('hidden')) { $('claimModal').classList.add('hidden'); return; }
+            if (!$('batchModal').classList.contains('hidden')) closeBatchModal();
         });
+
+        var badge = $('dataSourceBadge');
+        if (badge) badge.textContent = IS_APK ? 'APK · Dexie' : 'Web · API';
+
+        boot();
     }
 
-    // ---------- Render products ----------
-    function renderProducts(products, batchKeyword = null) {
-        const container = document.getElementById('productsList');
-        if (!products || products.length === 0) {
-            const msg = batchKeyword ? `No products found with batch #${batchKeyword.replace('#', '')}` : tt('empty_none', 'No accessory products found.');
-            container.innerHTML = `<div class="text-center text-gray-400 py-8">${msg}</div>`;
-            return;
-        }
-
-        container.innerHTML = products.map(p => {
-            let totalStock = p.stock || 0;
-            let totalClaimed = 0;
-            let hasFaulty = false;
-            let hasSearchedBatch = false;
-            if (batchKeyword) {
-                const batchNum = parseInt(batchKeyword.replace('#', ''));
-                if (p.batches && p.batches.length > 0) hasSearchedBatch = p.batches.some(b => b.batch_id === batchNum);
-            }
-            if (p.batches && p.batches.length > 0) {
-                p.batches.forEach(batch => {
-                    const claimed = batch.claimed_quantity || 0;
-                    if (claimed > 0) { hasFaulty = true; totalClaimed += claimed; }
-                });
-            }
-            const displayGood = totalStock - totalClaimed;
-            const status = totalStock > 0 ? tt('in_stock') : tt('out_of_stock');
-            const statusColor = totalStock > 0 ? "text-green-600" : "text-red-600";
-            const faultyBadge = hasFaulty ? `<span class="text-xs bg-red-100 text-red-800 px-2 py-0.5 rounded ml-2">⚠️ ${totalClaimed} Claimed</span>` : '';
-            const batchMatchBadge = hasSearchedBatch ? `<span class="text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded ml-2 border border-yellow-400">🔍 Batch Match</span>` : '';
-            const productId = p.product_id || p.id;
-
-            return `
-                <div class="bg-white rounded-xl shadow-md p-4 border hover:shadow-lg transition-shadow duration-200 ${hasSearchedBatch ? 'border-yellow-400 border-2' : ''}">
-                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                        <div class="flex-1 w-full sm:w-auto">
-                            <div class="flex items-center flex-wrap gap-2">
-                                <h3 class="text-lg md:text-xl font-bold text-indigo-700">${escapeHtml(p.name)} (${escapeHtml(p.brand)})</h3>
-                                ${faultyBadge}
-                                ${batchMatchBadge}
-                            </div>
-                            <p class="text-gray-600 text-sm">${tt('category')}: ${escapeHtml(p.category)} | ${tt('total_stock')}: ${totalStock}</p>
-                            ${window.IS_ADMIN
-                                ? `<p class="text-xs md:text-sm">${tt('cost')}: ${safeMoney(p.cost_price)} | ${tt('selling')}: ${safeMoney(p.selling_price)} | ${tt('discount')}: ${safeMoney(p.discount)}</p>`
-                                : `<p class="text-xs md:text-sm">${tt('selling')}: ${safeMoney(p.selling_price)} | ${tt('discount')}: ${safeMoney(p.discount)}</p>`}
-                            ${hasFaulty ? `<p class="text-xs text-red-500 mt-1">⚠️ ${totalClaimed} units claimed as faulty</p>` : ''}
-                            <p class="text-xs text-green-600 font-bold mt-1">✅ ${tt('good_units').replace('__N__', Math.max(displayGood, 0))}</p>
-                            ${hasSearchedBatch ? `<p class="text-xs text-yellow-600 mt-1">🔍 Contains batch #${batchKeyword.replace('#', '')}</p>` : ''}
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-semibold ${statusColor} text-sm">● ${status}</span>
-                        </div>
-                    </div>
-                    <div class="mt-3 flex flex-wrap justify-end gap-2">
-                        <button onclick="viewBatchesWithData(${productId})" 
-                                class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm">
-                            ${tt('view_batches')}
-                        </button>
-                        <button onclick="confirmDeleteProduct(${productId})" 
-                                class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm">${tt('delete_product')}</button>
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
-
-    // ---------- View batches ----------
-    function viewBatchesWithData(productId) {
-        const idNum = parseInt(productId);
-        const product = currentProducts.find(p => (p.product_id || p.id) === idNum);
-        if (!product) { alert('Product data not found. Please refresh and try again.'); return; }
-        viewBatches(idNum, product.name, product.batches || []);
-    }
-
-    function viewBatches(productId, productName, batches) {
-        currentBatches = batches || [];
-        currentBatchModalProductName = productName;
-        const totalBatches = batches ? batches.length : 0;
-        const groupCount = (window.groupBatchesByPrice && totalBatches > 0)
-            ? window.groupBatchesByPrice(batches).length
-            : totalBatches;
-        document.getElementById('modalTitle').textContent =
-            `Batches for ${productName} (${groupCount} group${groupCount !== 1 ? 's' : ''} - ${totalBatches} batch${totalBatches !== 1 ? 'es' : ''})`;
-        document.getElementById('batchSearchInput').value = '';
-        document.getElementById('clearBatchSearchBtn').classList.add('hidden');
-        renderBatchList(batches || []);
-        updateBatchCount(batches ? batches.length : 0, totalBatches);
-        document.getElementById('batchModal').classList.remove('hidden');
-    }
-
-    // ---------- Render batch list ----------
-    // PRODUCTS_GROUPED_V1
-    if (typeof tt !== 'function') { window.tt = function (k, fb) { return fb || k; }; }
-    function groupKeyToDomId(groupKey) { return String(groupKey).replace(/[^0-9]/g, '_'); }
-
-    function renderBatchList(batches, opts) {
-        opts = opts || {};
-        var forceExpand = opts.forceExpand === true;
-        var container = document.getElementById('batchList');
-        container.innerHTML = '';
-        currentBatchSelections = [];
-        batchLookup = {};
-        if (!batches || batches.length === 0) {
-            container.innerHTML = '<div style="text-align:center;color:#9ca3af;padding:32px 0;">' + tt('b_no_batches') + '</div>';
-            return;
-        }
-        batches.forEach(function (b) { batchLookup[b.batch_id] = b; });
-        if (typeof window.groupBatchesByPrice !== 'function') {
-            console.warn('groupBatchesByPrice helper not loaded');
-            var flat = '';
-            batches.forEach(function (b) { flat += renderSingleBatchHtml(b); });
-            container.innerHTML = flat;
-            attachBatchCheckboxListeners(container);
-            return;
-        }
-        var groups = window.groupBatchesByPrice(batches);
-        var html = '';
-        groups.forEach(function (group) {
-            var domId = groupKeyToDomId(group.key);
-            var anyInStock = group.batches.some(function (b) { return (b.remaining_quantity || 0) > 0; });
-            var anyFaulty = group.batches.some(function (b) { return (b.claimed_quantity || 0) > 0; });
-            var groupBadge = anyFaulty ? '<span class="batch-claim-badge">Has claims</span>' : '';
-            var collapsedClass = forceExpand ? '' : 'collapsed';
-            var chevron = forceExpand ? 'v' : '>';
-            html += '<div class="batch-group ' + (forceExpand ? '' : 'is-collapsed') + '" data-group-key="' + domId + '">'
-                + '<div class="batch-group-header" onclick="toggleBatchGroup(\'' + domId + '\')">'
-                + '<span class="batch-group-chevron" id="chev-' + domId + '">' + chevron + '</span>'
-                + '<span class="batch-group-title-text">Cost ' + safeMoney(group.cost_price) + ' / Selling ' + safeMoney(group.selling_price) + '</span>'
-                + '<span class="batch-group-count">' + group.batches.length + ' batch' + (group.batches.length !== 1 ? 'es' : '') + '</span>'
-                + groupBadge
-                + '<span class="batch-group-spacer"></span>'
-                + '<span class="batch-status-pill" style="color:' + (anyInStock ? '#16a34a' : '#dc2626') + ';">' + (anyInStock ? 'In Stock' : 'Depleted') + '</span>'
-                + '</div>'
-                + '<div class="batch-group-body ' + collapsedClass + '" id="body-' + domId + '">'
-                + '<div class="batch-group-stats">'
-                + '<div class="batch-stat"><span class="batch-stat-label">' + tt('b_total') + '</span><span class="batch-stat-value">' + group.totals.quantity + '</span></div>'
-                + '<div class="batch-stat sold"><span class="batch-stat-label">' + tt('b_sold') + '</span><span class="batch-stat-value">' + group.totals.sold + '</span></div>'
-                + '<div class="batch-stat"><span class="batch-stat-label">' + tt('b_remaining') + '</span><span class="batch-stat-value">' + group.totals.remaining + '</span></div>'
-                + '<div class="batch-stat claimed"><span class="batch-stat-label">' + tt('b_claimed') + '</span><span class="batch-stat-value">' + group.totals.claimed + '</span></div>'
-                + '<div class="batch-stat good"><span class="batch-stat-label">' + tt('b_good') + '</span><span class="batch-stat-value">' + group.totals.good + '</span></div>'
-                + '</div>'
-                + '<div class="batch-group-list">'
-                + group.batches.map(function (b) { return renderSingleBatchHtml(b); }).join('')
-                + '</div></div></div>';
-        });
-        container.innerHTML = html;
-        attachBatchCheckboxListeners(container);
-    }
-
-    function renderSingleBatchHtml(batch) {
-        var hasClaims = batch.claimed_quantity && batch.claimed_quantity > 0;
-        var claimBadge = hasClaims ? '<span class="batch-claim-badge">' + batch.claimed_quantity + ' Claimed</span>' : '';
-        var inStock = batch.remaining_quantity > 0;
-        var statusColor = inStock ? '#16a34a' : '#dc2626';
-        var statusText = inStock ? tt('b_in_stock') : tt('b_depleted');
-        var totalQty = batch.quantity || 0;
-        var remainingQty = batch.remaining_quantity || 0;
-        var claimedQty = batch.claimed_quantity || 0;
-        var goodQty = remainingQty - claimedQty;
-        var soldQty = (typeof batch.sold_quantity === 'number') ? batch.sold_quantity : Math.max(totalQty - remainingQty, 0);
-        var canViewSales = soldQty > 0;
-        var dateStr = batch.date ? new Date(batch.date).toLocaleString() : 'No date';
-        return '<div class="batch-item" data-batch-id="' + batch.batch_id + '">'
-            + '<input type="checkbox" class="batch-item-checkbox batch-checkbox" data-batch-id="' + batch.batch_id + '">'
-            + '<div class="batch-item-body">'
-            + '<div class="batch-item-header">'
-            + '<div class="batch-item-title"><strong>Batch #' + batch.batch_id + '</strong>' + claimBadge + '</div>'
-            + '<div class="batch-item-actions">'
-            + '<span class="batch-status-pill" style="color:' + statusColor + ';">' + statusText + '</span>'
-            + (hasClaims ? '<button onclick="event.stopPropagation(); viewBatchClaims(' + batch.batch_id + ')" class="batch-btn batch-btn-claims">Claims</button>' : '')
-            + (window.IS_ADMIN ? '<button onclick="event.stopPropagation(); navigateToPurchase(' + batch.batch_id + ')" class="batch-btn batch-btn-update">Update</button>' : '')
-            + '</div></div>'
-            + '<div class="batch-item-date">' + dateStr + '</div>'
-            + '<div class="batch-item-stats">'
-            + '<div class="batch-stat"><span class="batch-stat-label">' + tt('b_total') + '</span><span class="batch-stat-value">' + totalQty + '</span></div>'
-            + '<div class="batch-stat sold ' + ('clickable') + '" ' + ('onclick="event.stopPropagation(); navigateToBatchSales(' + batch.batch_id + ')"') + '><span class="batch-stat-label">' + tt('b_sold') + '</span><span class="batch-stat-value">' + soldQty + '</span></div>'
-            + '<div class="batch-stat"><span class="batch-stat-label">' + tt('b_remaining') + '</span><span class="batch-stat-value">' + remainingQty + '</span></div>'
-            + '<div class="batch-stat claimed"><span class="batch-stat-label">' + tt('b_claimed') + '</span><span class="batch-stat-value">' + claimedQty + '</span></div>'
-            + '<div class="batch-stat good"><span class="batch-stat-label">' + tt('b_good') + '</span><span class="batch-stat-value">' + Math.max(goodQty, 0) + '</span></div>'
-            + '</div>'
-            + '<div class="batch-item-prices">'
-            + (window.IS_ADMIN ? '<span class="batch-price">Cost: <strong>' + safeMoney(batch.cost_price) + '</strong></span>' : '')
-            + '<span class="batch-price">Selling: <strong>' + safeMoney(batch.selling_price) + '</strong></span>'
-            + (batch.discount > 0 ? '<span class="batch-price full">Discount: <strong>' + safeMoney(batch.discount) + '</strong></span>' : '')
-            + '</div>'
-            + (hasClaims ? '<div style="font-size:0.75rem;color:#ef4444;margin-top:6px;">' + claimedQty + ' units claimed as faulty</div>' : '')
-            + '</div></div>';
-    }
-
-    function attachBatchCheckboxListeners(container) {
-        container.querySelectorAll('.batch-checkbox').forEach(function (cb) {
-            var batchId = parseInt(cb.dataset.batchId);
-            var batchData = batchLookup[batchId] || {};
-            currentBatchSelections.push({ cb: cb, batchId: batchId, batch: batchData });
-        });
-    }
-    function toggleBatchGroup(domId) {
-        var body = document.getElementById('body-' + domId);
-        var chev = document.getElementById('chev-' + domId);
-        if (!body) return;
-        var nowCollapsed = body.classList.toggle('collapsed');
-        if (chev) chev.textContent = nowCollapsed ? '>' : 'v';
-        var group = body.closest('.batch-group');
-        if (group) group.classList.toggle('is-collapsed', nowCollapsed);
-    }
-    function expandAllGroups() {
-        document.querySelectorAll('#batchList .batch-group-body').forEach(function (el) { el.classList.remove('collapsed'); });
-        document.querySelectorAll('#batchList .batch-group').forEach(function (el) { el.classList.remove('is-collapsed'); });
-        document.querySelectorAll('#batchList .batch-group-chevron').forEach(function (el) { el.textContent = 'v'; });
-    }
-    function collapseAllGroups() {
-        document.querySelectorAll('#batchList .batch-group-body').forEach(function (el) { el.classList.add('collapsed'); });
-        document.querySelectorAll('#batchList .batch-group').forEach(function (el) { el.classList.add('is-collapsed'); });
-        document.querySelectorAll('#batchList .batch-group-chevron').forEach(function (el) { el.textContent = '>'; });
-    }
-    function expandGroupContainingBatch(batchId) {
-        var item = document.querySelector('#batchList .batch-item[data-batch-id="' + batchId + '"]');
-        if (!item) return;
-        var body = item.closest('.batch-group-body');
-        if (!body) return;
-        if (body.classList.contains('collapsed')) {
-            body.classList.remove('collapsed');
-            var group = body.closest('.batch-group');
-            if (group) {
-                group.classList.remove('is-collapsed');
-                var chev = document.getElementById('chev-' + group.dataset.groupKey);
-                if (chev) chev.textContent = 'v';
-            }
-        }
-    }
-
-    function updateBatchCount(shown, total) {
-        const d = document.getElementById('batchCountDisplay');
-        d.textContent = (shown === total)
-            ? `${total} batch${total !== 1 ? 'es' : ''}`
-            : `${shown} of ${total} batch${total !== 1 ? 'es' : ''}`;
-    }
-
-    // ---------- Batch search ----------
-    document.getElementById('batchSearchInput').addEventListener('input', function() {
-        const keyword = this.value.trim().toLowerCase();
-        const clearBtn = document.getElementById('clearBatchSearchBtn');
-        if (keyword) {
-            clearBtn.classList.remove('hidden');
-            const filtered = currentBatches.filter(b => b.batch_id && b.batch_id.toString().includes(keyword));
-            renderBatchList(filtered);
-            updateBatchCount(filtered.length, currentBatches.length);
-        } else {
-            clearBtn.classList.add('hidden');
-            renderBatchList(currentBatches);
-            updateBatchCount(currentBatches.length, currentBatches.length);
-        }
-    });
-
-    function clearBatchSearch() {
-        document.getElementById('batchSearchInput').value = '';
-        document.getElementById('clearBatchSearchBtn').classList.add('hidden');
-        renderBatchList(currentBatches);
-        updateBatchCount(currentBatches.length, currentBatches.length);
-    }
-
-    // ---------- Modal controls ----------
-    function closeBatchModal() {
-        document.getElementById('batchModal').classList.add('hidden');
-        document.getElementById('batchSearchInput').value = '';
-        document.getElementById('clearBatchSearchBtn').classList.add('hidden');
-    }
-
-    function selectAllBatches()   { currentBatchSelections.forEach(i => i.cb.checked = true); }
-    function deselectAllBatches() { currentBatchSelections.forEach(i => i.cb.checked = false); }
-
-    // ---------- Delete selected batches ----------
-    async function deleteSelectedBatches() {
-        const selected = currentBatchSelections.filter(i => i.cb.checked);
-        if (selected.length === 0) { alert('Please select at least one batch.'); return; }
-        const choice = confirm(`Delete ${selected.length} batch(es)?\n\n- OK = KEEP history (recommended, can restore)\n- Cancel = PERMANENT deletion (cannot restore)`);
-        const deleteType = choice ? 'keep' : 'clean';
-        let successCount = 0;
-        for (const item of selected) {
+    async function boot() {
+        // APK first launch: Dexie is empty, so pull from the server before the first read
+        var d = getDb();
+        if (!IS_SCREEN && IS_APK && d) {
             try {
-                const res = await fetch(`/api/batches/${item.batchId}?type=${deleteType}`, { method: 'DELETE' });
-                if (res.ok) successCount++;
-                else { const data = await res.json(); throw new Error(data.error || 'Unknown error'); }
-            } catch (err) {
-                savePendingBatchDeletion(item.batchId, deleteType);
-            }
-        }
-        if (successCount > 0) alert(`${successCount} batch(es) deleted online.`);
-        closeBatchModal();
-        loadProducts(true);
-    }
-
-    // ---------- Delete product ----------
-    function confirmDeleteProduct(productId) {
-        const idNum = parseInt(productId);
-        const product = currentProducts.find(p => (p.product_id || p.id) === idNum);
-        const productName = product ? product.name : 'Unknown';
-        currentProductIdForDelete = idNum;
-        document.getElementById('deleteProductName').innerHTML = `Accessory Product: ${escapeHtml(productName)}`;
-        document.getElementById('deleteProductModal').classList.remove('hidden');
-    }
-    function closeDeleteProductModal() {
-        document.getElementById('deleteProductModal').classList.add('hidden');
-        currentProductIdForDelete = null;
-    }
-    async function deleteProduct(deleteType) {
-        if (!currentProductIdForDelete) return;
-        try {
-            const res = await fetch(`/api/products/${currentProductIdForDelete}?type=${deleteType}`, { method: 'DELETE' });
-            const data = await res.json();
-            if (data.success) {
-                alert(`Accessory product ${deleteType === 'clean' ? 'permanently deleted' : 'deleted (history kept)'}.`);
-                closeDeleteProductModal();
-                loadProducts(true);
-            } else alert('Error: ' + data.error);
-        } catch (err) {
-            savePendingProductDeletion(currentProductIdForDelete, deleteType);
-            alert(`Accessory product deletion saved offline. It will be applied when you reconnect.`);
-            closeDeleteProductModal();
-            loadProducts();
-        }
-    }
-
-    // ---------- View batch claims ----------
-    // NOTE: claims list still uses the API. On APK offline, this will
-    // fail gracefully. Wire through OX_DATA once a claims adapter exists.
-    async function viewBatchClaims(batchId) {
-        const batchData = batchLookup[batchId] || null;
-        const productName = currentBatchModalProductName || 'Unknown Product';
-        try {
-            const res = await fetch('/api/claims');
-            const data = await res.json();
-            if (data.success) {
-                const claims = data.claims.filter(c => c.batch_id === batchId);
-                const container = document.getElementById('claimList');
-                const modal = document.getElementById('claimModal');
-                const batchOriginal = batchData ? batchData.quantity : 0;
-                const batchRemaining = batchData ? batchData.remaining_quantity : 0;
-                const activeClaims = claims.filter(c => c.status === 'active');
-                const resolvedClaims = claims.filter(c => c.status === 'resolved');
-                const totalActive = activeClaims.reduce((s,c) => s+c.quantity, 0);
-                const goodStock = batchRemaining - totalActive;
-                const sold = batchOriginal - batchRemaining;
-
-                let html = `
-                    <div class="bg-gray-50 rounded-lg p-4 mb-4 border border-gray-200">
-                        <p class="text-xs font-medium text-gray-500 mb-2">📊 Stock Breakdown for Batch #${batchId}</p>
-                        <div class="stock-breakdown">
-                            <div class="stock-item stock-total"><span class="text-gray-500">Total</span><p class="font-bold text-gray-700">${batchOriginal}</p></div>
-                            <div class="stock-item stock-sold"><span class="text-gray-500">Sold</span><p class="font-bold text-blue-600">${sold}</p></div>
-                            <div class="stock-item stock-good"><span class="text-gray-500">✅ Good</span><p class="font-bold text-green-600">${Math.max(goodStock,0)}</p></div>
-                        </div>
-                    </div>`;
-                if (claims.length === 0) {
-                    html += `<div class="text-center text-gray-400 py-8"><p>No claims have been filed for this batch.</p><p class="text-xs mt-1">All ${batchRemaining} units are available as good stock.</p></div>`;
-                } else {
-                    const sortedClaims = [...claims].sort((a,b) => {
-                        if (a.status === 'active' && b.status !== 'active') return -1;
-                        if (a.status !== 'active' && b.status === 'active') return 1;
-                        return new Date(b.created_at) - new Date(a.created_at);
-                    });
-                    html += `<div class="space-y-3">`;
-                    const activeList = sortedClaims.filter(c => c.status === 'active');
-                    if (activeList.length > 0) {
-                        html += `<div class="border-l-4 border-red-500 pl-3"><p class="text-sm font-semibold text-red-600 mb-2">⚠️ Active Claims (${activeList.length})</p>`;
-                        activeList.forEach(claim => {
-                            html += `<div class="bg-red-50 rounded-lg p-3 mb-2 border border-red-200">
-                                <div class="flex justify-between items-start"><div class="flex-1">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <span class="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded">#${claim.id}</span>
-                                        <span class="text-xs font-semibold bg-red-100 text-red-800 px-2 py-0.5 rounded">${escapeHtml(claim.issue_type)}</span>
-                                        <span class="text-xs text-red-500 font-bold">${claim.quantity} units</span>
-                                    </div>
-                                    ${claim.description ? `<p class="text-sm text-gray-600 mt-1">📝 ${escapeHtml(claim.description)}</p>` : ''}
-                                    <div class="text-xs text-gray-500 mt-1">📅 ${new Date(claim.created_at).toLocaleString()}</div>
-                                </div><span class="text-xs bg-red-100 text-red-800 px-2 py-0.5 rounded">Active</span></div>
-                            </div>`;
-                        });
-                        html += `</div>`;
-                    }
-                    const resolvedList = sortedClaims.filter(c => c.status === 'resolved');
-                    if (resolvedList.length > 0) {
-                        html += `<div class="border-l-4 border-green-500 pl-3 mt-4"><p class="text-sm font-semibold text-green-600 mb-2">✅ Resolved Claims (${resolvedList.length})</p>`;
-                        resolvedList.forEach(claim => {
-                            html += `<div class="bg-green-50 rounded-lg p-3 mb-2 border border-green-200">
-                                <div class="flex justify-between items-start"><div class="flex-1">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <span class="text-xs font-bold text-green-600 bg-green-100 px-2 py-0.5 rounded">#${claim.id}</span>
-                                        <span class="text-xs font-semibold bg-green-100 text-green-800 px-2 py-0.5 rounded">${escapeHtml(claim.issue_type)}</span>
-                                        <span class="text-xs text-green-500 font-bold">${claim.quantity} units</span>
-                                    </div>
-                                    ${claim.description ? `<p class="text-sm text-gray-600 mt-1">📝 ${escapeHtml(claim.description)}</p>` : ''}
-                                    <div class="text-xs text-gray-500 mt-1">📅 ${new Date(claim.created_at).toLocaleString()}</div>
-                                </div><span class="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded">Resolved</span></div>
-                            </div>`;
-                        });
-                        html += `</div>`;
-                    }
-                    html += `</div>`;
+                var count = await d.products.count();
+                if (count === 0 && typeof pullData === 'function') {
+                    showLoadingState();
+                    await pullData();
                 }
-                container.innerHTML = html;
-                document.getElementById('claimModalTitle').textContent = `📋 Claims for ${productName} - Batch #${batchId}`;
-                modal.classList.remove('hidden');
-            }
-        } catch (error) { alert('Error loading claims: ' + error.message); }
+            } catch (e) { console.warn('[products] pre-load sync failed:', e); }
+        }
+        await loadProducts();
+        if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
     }
-    function closeClaimModal() { document.getElementById('claimModal').classList.add('hidden'); }
 
-    // ---------- Offline banner ----------
-    function updateOfflineBanner() {
-        const banner = document.getElementById('offlineBanner');
-        if (!navigator.onLine) banner.classList.remove('hidden');
-        else banner.classList.add('hidden');
-    }
-    window.addEventListener('online', updateOfflineBanner);
+    window.addEventListener('online', function () { updateOfflineBanner(); loadProducts(); });
     window.addEventListener('offline', updateOfflineBanner);
 
-    // =============================================================
-    //  PRODUCT LOADING — OX_DATA provider handles the source
-    //
-    //  Web:  OX_DATA = OX_DATA_REMOTE → fetch /api/products
-    //  APK:  OX_DATA = OX_DATA_LOCAL  → read db.products from Dexie
-    //
-    //  The APK path works offline. The web path requires the
-    //  network — the SW only caches the app shell, not the data.
-    // =============================================================
-    async function loadProducts(forceRefresh = false) {
-        if (isLoading) return;
-        isLoading = true;
-        updateOfflineBanner();
-
-        showLoadingState();
-
-        let productsData = [];
-        let loaded = false;
-
-        // Try OX_DATA — works whenever the source is available.
-        // On web:  requires network (navigator.onLine)
-        // On APK:  Dexie is local, works offline
-        if (!forceRefresh && (navigator.onLine || IS_APK)) {
-            try {
-                const data = await OX_DATA.products.list({ exclude_category: 'Screen' });
-                if (data && Array.isArray(data.products)) {
-                    productsData = data.products;
-                    loaded = true;
-                }
-            } catch (e) {
-                console.warn('OX_DATA fetch failed:', e);
-            }
-        }
-
-        // Last-resort Dexie fallback — APK ONLY.
-        // Web users never touch Dexie for reads; they get the SW cache
-        // (app shell only) and nothing else when offline.
-        if (!loaded && IS_APK) {
-            try {
-                if (typeof db !== 'undefined' && db) {
-                    const all = await db.products.toArray();
-                    const cached = all.filter(p => (p.category || '').toLowerCase() !== 'screen');
-                    if (cached.length > 0) productsData = cached;
-                }
-            } catch (e) {
-                console.warn('Failed to read from Dexie:', e);
-            }
-        }
-
-        currentProducts = productsData;
-        clearLoadingPulse();
-
-        await updateSummary(productsData);
-        applyAdvancedSearch();
-        await loadLowStockCount();
-        autoOpenBatches();
-
-        isLoading = false;
-    }
-
-    async function updateSummary(productsData) {
-        const totalProducts = productsData.length;
-        let totalBatches = 0, totalQty = 0, totalClaimed = 0;
-        let inStock = 0, outOfStock = 0;
-        productsData.forEach(p => {
-            const stock = p.stock || 0;
-            if (stock > 0) inStock++; else outOfStock++;
-            totalQty += stock;
-            if (p.batches && p.batches.length > 0) {
-                totalBatches += p.batches.length;
-                p.batches.forEach(b => totalClaimed += b.claimed_quantity || 0);
-            } else if (stock > 0) totalBatches += 1;
-        });
-        const totalGood = Math.max(totalQty - totalClaimed, 0);
-
-        const productsEl = document.getElementById('totalProductsCount');
-        if (productsEl) productsEl.textContent = totalProducts || 0;
-
-        const noteEl = document.getElementById('productsInStockNote');
-        if (noteEl) {
-            noteEl.textContent = `${inStock} in stock · ${outOfStock} out of stock`;
-            noteEl.title = `Sales terminal shows only the ${inStock} in-stock products.`;
-        }
-
-        document.getElementById('totalBatchesCount').textContent = totalBatches || 0;
-        document.getElementById('totalQuantityCount').textContent = totalQty || 0;
-        document.getElementById('totalClaimedCount').textContent = totalClaimed || 0;
-        document.getElementById('totalGoodCount').textContent = totalGood || 0;
-    }
-
-    async function loadLowStockCount() {
-        try {
-            if (navigator.onLine || IS_APK) {
-                const data = await OX_DATA.lowStock.split({ category: 'non-Screen' });
-                if (data.success && data.product_level) {
-                    const low = data.product_level.counts.low_stock || 0;
-                    document.getElementById('lowStockCount').textContent = low;
-                    return;
-                }
-            }
-        } catch (e) { console.warn('Could not load low stock count:', e); }
-
-        // Offline fallback — APK only
-        if (IS_APK) {
-            let offlineLow = 0;
-            currentProducts.forEach(p => {
-                const stock = p.stock || 0;
-                if (stock > 0 && stock <= LOW_STOCK_THRESHOLD) offlineLow++;
-            });
-            document.getElementById('lowStockCount').textContent = offlineLow;
-            return;
-        }
-
-        // Web offline: leave the counter blank
-        document.getElementById('lowStockCount').textContent = '—';
-    }
-
-    function applyAdvancedSearch() {
-        const keyword = document.getElementById('searchInput').value.trim();
-        searchMode = document.getElementById('searchMode').value;
-        searchField = document.getElementById('searchField').value;
-        caseSensitive = document.getElementById('caseSensitive').value === 'true';
-        let filtered = currentProducts;
-        if (keyword) {
-            const isBatchSearch = /^#?\d+$/.test(keyword);
-            if (isBatchSearch) {
-                const batchNum = parseInt(keyword.replace('#', ''));
-                filtered = currentProducts.filter(p => p.batches && p.batches.some(b => b.batch_id === batchNum));
-                if (filtered.length > 0) {
-                    renderProducts(filtered, keyword);
-                    document.getElementById('clearSearchBtn').classList.remove('hidden');
-                    setTimeout(() => {
-                        const product = filtered[0];
-                        if (product) {
-                            viewBatches(product.product_id || product.id, product.name, product.batches || []);
-                            setTimeout(() => {
-                                document.querySelectorAll('#batchList .batch-item').forEach(item => {
-                                    if (item.textContent.includes(`Batch #${batchNum}`)) {
-                                        item.classList.add('batch-highlight');
-                                        item.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                        setTimeout(() => item.classList.remove('batch-highlight'), 4000);
-                                    }
-                                });
-                            }, 300);
-                        }
-                    }, 500);
-                    return;
-                }
-            }
-            filtered = currentProducts.filter(p => {
-                const text = getSearchableText(p, searchField);
-                return matchesSearch(text, keyword, searchMode, caseSensitive);
-            });
-        }
-        renderProducts(filtered);
-        const clearBtn = document.getElementById('clearSearchBtn');
-        if (keyword) clearBtn.classList.remove('hidden');
-        else clearBtn.classList.add('hidden');
-    }
-
-    function autoOpenBatches() {
-        if (sessionStorage.getItem('autoOpenBatches') !== 'true') return;
-        const productName = sessionStorage.getItem('autoOpenProduct');
-        const highlightBatchId = sessionStorage.getItem('autoHighlightBatch');
-        if (!productName) return;
-        setTimeout(() => {
-            const products = document.querySelectorAll('#productsList .bg-white');
-            for (const product of products) {
-                const nameEl = product.querySelector('h3');
-                if (nameEl && nameEl.textContent.trim().startsWith(productName)) {
-                    const viewBtn = product.querySelector('button.bg-blue-500');
-                    if (viewBtn) viewBtn.click();
-                    if (highlightBatchId) {
-                        setTimeout(() => {
-                            document.querySelectorAll('#batchList [data-batch-id]').forEach(row => {
-                                if (String(row.dataset.batchId) === String(highlightBatchId)) {
-                                    row.classList.add('batch-highlight');
-                                    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                    setTimeout(() => row.classList.remove('batch-highlight'), 4000);
-                                }
-                            });
-                        }, 400);
-                    }
-                    break;
-                }
-            }
-            sessionStorage.removeItem('autoOpenBatches');
-            sessionStorage.removeItem('autoOpenProduct');
-            sessionStorage.removeItem('autoHighlightBatch');
-        }, 800);
-    }
-    window.triggerAutoOpenInline = function() { autoOpenBatches(); };
-
-    // ============================================================
-    //  ✅ APK FIRST-LAUNCH FIX — pull before render
-    //
-    //  Problem: on a fresh APK install Dexie is empty. The old
-    //  DOMContentLoaded handler called loadProducts() immediately,
-    //  which read empty Dexie and rendered 0 products. pullData()
-    //  ran ~1s later in the background and populated Dexie, but
-    //  nothing re-rendered the page → stuck at 0 forever.
-    //
-    //  Fix: in APK mode, check Dexie's row count first. If zero
-    //  (fresh install), await pullData() and block until it lands.
-    //  Then loadProducts() reads populated Dexie → real numbers.
-    //
-    //  On subsequent launches Dexie already has rows → the count
-    //  check returns instantly, no network wait, loadProducts()
-    //  runs immediately. Background refresh still happens via the
-    //  sync engine on the base template.
-    //
-    //  Web mode: IS_APK=false → skips this block entirely.
-    //  Web behavior is byte-for-byte identical to before.
-    // ============================================================
-    document.addEventListener('DOMContentLoaded', async function() {
-        // ── APK-only: ensure Dexie has data before first render ──
-        if (IS_APK && typeof db !== 'undefined' && db) {
-            try {
-                const count = await db.products.count();
-                if (count === 0 && typeof pullData === 'function') {
-                    console.log('[products] Dexie empty — running initial pull…');
-                    showLoadingState();  // keep spinner visible during pull
-                    await pullData();
-                    console.log('[products] Initial pull complete.');
-                }
-            } catch (e) {
-                console.warn('[products] pre-load sync failed:', e);
-            }
-        }
-
-        await loadProducts();
-        if (typeof updatePendingBadge === 'function') updatePendingBadge();
-
-        document.getElementById('searchInput').addEventListener('input', applyAdvancedSearch);
-        document.getElementById('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') applyAdvancedSearch(); });
-        document.getElementById('clearSearchBtn').addEventListener('click', function() {
-            document.getElementById('searchInput').value = '';
-            this.classList.add('hidden');
-            applyAdvancedSearch();
-        });
-        document.getElementById('advancedToggle').addEventListener('click', function() {
-            document.getElementById('advancedSearch').classList.toggle('hidden');
-        });
-        document.getElementById('applyAdvancedSearch').addEventListener('click', applyAdvancedSearch);
-        document.getElementById('deleteKeepBtn').addEventListener('click', () => deleteProduct('keep'));
-        document.getElementById('deleteCleanBtn').addEventListener('click', () => deleteProduct('clean'));
-    });
-
-    window.addEventListener('online', () => loadProducts(true));
-
-    // Expose for inline onclick
-    window.viewBatchesWithData = viewBatchesWithData;
-    window.viewBatches = viewBatches;
-    window.closeBatchModal = closeBatchModal;
-    window.selectAllBatches = selectAllBatches;
-    window.deselectAllBatches = deselectAllBatches;
-    window.deleteSelectedBatches = deleteSelectedBatches;
-    window.confirmDeleteProduct = confirmDeleteProduct;
-    window.closeDeleteProductModal = closeDeleteProductModal;
-    window.navigateToPurchase = navigateToPurchase;
-    window.navigateToBatchSales = navigateToBatchSales;
-    window.clearBatchSearch = clearBatchSearch;
-    window.viewBatchClaims = viewBatchClaims;
-    window.closeClaimModal = closeClaimModal;
+    // base.html calls loadProducts(true) after every background sync
+    window.loadProducts = loadProducts;
     window.safeToFixed = safeToFixed;
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();
 </script>
 {% endblock %}

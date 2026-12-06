@@ -1,60 +1,287 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="fixed top-0 left-0 w-full bg-red-500 text-white text-center py-2 z-50 hidden">
-    {{ t("auth.signup_offline_banner") }}
-</div>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Signup (scoped under .su)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.su { max-width: 1400px; margin: 0 auto; }
+.su .hidden { display: none !important; }
 
-<div class="min-h-[80vh] flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-lg p-8 w-full max-w-md">
-        <div class="text-center mb-6">
-            <h2 class="text-3xl font-bold text-indigo-600">{{ t("auth.signup_title") }}</h2>
-            <p class="text-gray-500 mt-1">{{ t("auth.signup_subtitle") }}</p>
-        </div>
-        
-        <form id="signupForm">
-            <div class="mb-4">
-                <label class="block text-gray-700 text-sm font-bold mb-2">{{ t("auth.signup_username") }}</label>
-                <input type="text" id="username" name="username" required autocomplete="off"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+/* ---------- Offline banner ---------- */
+.su-offline {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: #FBE0E0; color: #8F2A2A;
+    border-bottom: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    text-align: center;
+    padding: 9px 14px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    z-index: 50;
+    letter-spacing: 0.01em;
+}
+body.dark-theme .su-offline {
+    background: #4A1B1B; color: #F2A5A5;
+    border-color: #7A2A2A;
+}
+
+/* ---------- Layout ---------- */
+.su-wrap {
+    min-height: 80vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 12px;
+}
+
+/* ---------- Card ---------- */
+.su-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 4px solid var(--gold);
+    border-radius: 18px;
+    box-shadow: 0 14px 40px rgba(60, 44, 10, 0.14), 0 2px 6px rgba(60, 44, 10, 0.06);
+    padding: 32px 26px 26px;
+    width: 100%;
+    max-width: 460px;
+}
+body.dark-theme .su-card {
+    box-shadow: 0 20px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(200,162,74,0.18);
+}
+
+/* ---------- Header ---------- */
+.su-head { text-align: center; margin-bottom: 22px; }
+.su-eyebrow {
+    font-size: 0.62rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+body.dark-theme .su-eyebrow { color: var(--gold-light); }
+.su-title {
+    font-family: var(--font-display) !important;
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.15;
+    margin: 0;
+    background: var(--gold-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: var(--gold);
+}
+.su-rule {
+    height: 2px; width: 52px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin: 10px auto 8px;
+}
+.su-subtitle {
+    color: var(--text-light);
+    font-size: 0.85rem;
+    margin: 0;
+}
+
+/* ---------- Form fields ---------- */
+.su-field { margin-bottom: 16px; }
+.su-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+body.dark-theme .su-label { color: var(--gold-light); }
+
+.su-input,
+.su select {
+    width: 100%;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.su-input:focus,
+.su select:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .su-input:focus,
+body.dark-theme .su select:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.su-input::placeholder { color: var(--text-light); }
+
+.su-hint {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin-top: 5px;
+    line-height: 1.4;
+}
+.su-hint--warn { color: var(--warning, #C98A12); }
+
+/* ---------- Show-password checkbox ---------- */
+.su-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+    margin-bottom: 18px;
+}
+.su-check input[type=checkbox] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--gold);
+    cursor: pointer;
+    margin: 0;
+}
+
+/* ---------- Submit button ---------- */
+.su-submit {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.92rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+    letter-spacing: 0.02em;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s;
+    margin-top: 4px;
+}
+.su-submit:hover:not(.opacity-50) {
+    filter: brightness(1.07);
+    box-shadow: 0 6px 18px rgba(200,162,74,0.42);
+}
+.su-submit:active { transform: scale(0.98); }
+.su-submit.opacity-50 {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+/* ---------- Footer ---------- */
+.su-footer {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-color);
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+.su-footer a {
+    color: var(--gold-deep);
+    text-decoration: none;
+    font-weight: 700;
+    transition: color 0.15s;
+}
+body.dark-theme .su-footer a { color: var(--gold-light); }
+.su-footer a:hover { color: var(--gold); text-decoration: underline; }
+
+.su-back {
+    display: inline-block;
+    margin-top: 14px;
+    font-size: 0.74rem;
+    color: var(--text-light);
+    text-decoration: none;
+    transition: color 0.15s;
+}
+.su-back:hover { color: var(--gold); text-decoration: underline; }
+
+/* ---------- Password masking (unchanged) ---------- */
+.masked-password { -webkit-text-security: disc; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 480px) {
+    .su-card { padding: 26px 18px 22px; }
+    .su-title { font-size: 1.55rem; }
+}
+</style>
+
+<div class="su">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="su-offline hidden">
+        {{ t("auth.signup_offline_banner") }}
+    </div>
+
+    <div class="su-wrap">
+        <div class="su-card">
+
+            <div class="su-head">
+                <div class="su-eyebrow">AMESS COSMETICS</div>
+                <h2 class="su-title">{{ t("auth.signup_title") }}</h2>
+                <div class="su-rule"></div>
+                <p class="su-subtitle">{{ t("auth.signup_subtitle") }}</p>
             </div>
-            <div class="mb-4">
-                <label class="block text-gray-700 text-sm font-bold mb-2">{{ t("auth.signup_password") }}</label>
-                <input type="text" id="password" name="password" required autocomplete="off" class="masked-password"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                <p class="text-xs text-gray-500 mt-1">{{ t("auth.signup_pwd_hint") }}</p>
-            </div>
-            <div class="mb-4">
-                <label class="flex items-center">
-                    <input type="checkbox" id="showPassword" class="mr-2">
-                    <span class="text-sm text-gray-600">{{ t("auth.show_password") }}</span>
+
+            <form id="signupForm" autocomplete="off">
+
+                <div class="su-field">
+                    <label class="su-label" for="username">{{ t("auth.signup_username") }}</label>
+                    <input type="text" id="username" name="username" required autocomplete="off"
+                           class="su-input" placeholder="e.g. amess_admin">
+                </div>
+
+                <div class="su-field">
+                    <label class="su-label" for="password">{{ t("auth.signup_password") }}</label>
+                    <input type="text" id="password" name="password" required autocomplete="off"
+                           class="su-input masked-password" placeholder="At least 4 characters">
+                    <p class="su-hint">{{ t("auth.signup_pwd_hint") }}</p>
+                </div>
+
+                <label class="su-check">
+                    <input type="checkbox" id="showPassword">
+                    <span>{{ t("auth.show_password") }}</span>
                 </label>
-            </div>
-            <div id="roleContainer" class="mb-6">
-                <label class="block text-gray-700 text-sm font-bold mb-2">{{ t("auth.signup_role") }}</label>
-                <select id="role" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
-                    <option value="user">{{ t("auth.role_user") }}</option>
-                    <option value="admin">{{ t("auth.role_admin") }}</option>
-                </select>
-                <p id="roleNote" class="text-xs text-gray-500 mt-1"></p>
-            </div>
-            <button type="submit" id="signupBtn" class="w-full bg-teal-500 hover:bg-teal-600 text-white font-bold py-2 px-4 rounded-lg transition">
-                {{ t("auth.register") }}
-            </button>
-        </form>
-        
-        <div class="mt-6 text-center">
-            <p class="text-gray-600">{{ t("auth.signup_already") }} 
-                <a href="/login" class="text-indigo-600 hover:underline">{{ t("auth.login_link") }}</a>
-            </p>
-            <div class="mt-4">
-                <a href="/offline/" class="text-xs text-gray-500 hover:text-indigo-600 underline">&larr; Back to mode selection</a>
+
+                <div id="roleContainer" class="su-field">
+                    <label class="su-label" for="role">{{ t("auth.signup_role") }}</label>
+                    <select id="role">
+                        <option value="user">{{ t("auth.role_user") }}</option>
+                        <option value="admin">{{ t("auth.role_admin") }}</option>
+                    </select>
+                    <p id="roleNote" class="su-hint su-hint--warn"></p>
+                </div>
+
+                <button type="submit" id="signupBtn" class="su-submit">
+                    {{ t("auth.register") }}
+                </button>
+            </form>
+
+            <div class="su-footer">
+                <p style="margin: 0;">
+                    {{ t("auth.signup_already") }}
+                    <a href="/login">{{ t("auth.login_link") }}</a>
+                </p>
+                <a href="/offline/" class="su-back">&larr; Back to mode selection</a>
             </div>
         </div>
     </div>
-
-            
 </div>
 
 <script>
@@ -97,13 +324,13 @@
             if (document.activeElement !== input) input.value = '';
         });
         document.getElementById('showPassword').checked = false;
-        
+
         // Ensure the CSS masking class is applied instead of changing the input type
         const pwField = document.getElementById('password');
         if (pwField) {
             pwField.classList.add('masked-password');
         }
-        
+
         const roleField = document.getElementById('role');
         if (roleField) {
             roleField.value = 'user';
@@ -125,7 +352,6 @@
     // Clear also when page is restored from bfcache (back/forward)
     window.addEventListener('pageshow', function(event) {
         if (event.persisted) {
-            // forceClear(); // REMOVED: This was causing the keyboard to drop on Android WebView
             checkAdminCount();
             updateOfflineBanner();
         }
@@ -150,7 +376,7 @@
             const adminCount = data.admin_count || 0;
             const roleContainer = document.getElementById('roleContainer');
             const roleNote = document.getElementById('roleNote');
-            
+
             if (adminCount >= 2) {
                 roleContainer.style.display = 'none';
                 document.getElementById('role').value = 'user';
@@ -175,16 +401,16 @@
     const signupForm = document.getElementById('signupForm');
     signupForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
+
         // Check offline
         if (!navigator.onLine) {
             alert('{{ t("auth.offline_msg") }}');
             return;
         }
-        
+
         const username = document.getElementById('username').value.trim();
         const password = document.getElementById('password').value;
-        
+
         if (!username) {
             alert('{{ t("auth.err_username_req") }}');
             return;
@@ -193,22 +419,22 @@
             alert('{{ t("auth.err_pwd_len") }}');
             return;
         }
-        
+
         let role = 'user';
         const roleContainer = document.getElementById('roleContainer');
         if (roleContainer.style.display !== 'none') {
             role = document.getElementById('role').value;
         }
-        
+
         try {
             const response = await fetch('/api/auth/signup', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password, role })
             });
-            
+
             const data = await response.json();
-            
+
             if (data.success) {
                 // Remember the username so subsequent visits pre-fill it
                 try { localStorage.setItem('ox_last_signup_username', username); } catch (e) {}
@@ -242,7 +468,4 @@
         }
     });
 </script>
-<style>
-.masked-password { -webkit-text-security: disc; }
-</style>
 {% endblock %}

@@ -1,46 +1,307 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="fixed top-0 left-0 w-full bg-red-500 text-white text-center py-2 z-50 hidden">
-    {{ t("auth.login_offline_banner") }}
-</div>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Login (scoped under .li)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.li { max-width: 1400px; margin: 0 auto; }
+.li .hidden { display: none !important; }
 
-<div class="min-h-[80vh] flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-lg p-8 w-full max-w-md">
-        <div class="text-center mb-6">
-            <h2 class="text-3xl font-bold text-indigo-600">{{ t("auth.login_title") }}</h2>
-            <p class="text-gray-500 mt-1">{{ t("auth.login_subtitle") }}</p>
-        </div>
-        
-        <form id="loginForm">
-            <div class="mb-4">
-                <label class="block text-gray-700 text-sm font-bold mb-2">{{ t("auth.login_username") }}</label>
-                <input type="text" id="username" name="username" required autocomplete="off"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+/* ---------- Offline banner ---------- */
+.li-offline {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: #FBE0E0; color: #8F2A2A;
+    border-bottom: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    text-align: center;
+    padding: 9px 14px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    z-index: 50;
+    letter-spacing: 0.01em;
+}
+body.dark-theme .li-offline {
+    background: #4A1B1B; color: #F2A5A5;
+    border-color: #7A2A2A;
+}
+
+/* ---------- Layout ---------- */
+.li-wrap {
+    min-height: 80vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 12px;
+}
+
+/* ---------- Card ---------- */
+.li-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 4px solid var(--gold);
+    border-radius: 18px;
+    box-shadow: 0 14px 40px rgba(60, 44, 10, 0.14), 0 2px 6px rgba(60, 44, 10, 0.06);
+    padding: 32px 26px 26px;
+    width: 100%;
+    max-width: 440px;
+}
+body.dark-theme .li-card {
+    box-shadow: 0 20px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(200,162,74,0.18);
+}
+
+/* ---------- Header ---------- */
+.li-head { text-align: center; margin-bottom: 22px; }
+.li-eyebrow {
+    font-size: 0.62rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+body.dark-theme .li-eyebrow { color: var(--gold-light); }
+.li-title {
+    font-family: var(--font-display) !important;
+    font-size: 1.95rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.15;
+    margin: 0;
+    background: var(--gold-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: var(--gold);
+}
+.li-rule {
+    height: 2px; width: 52px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin: 10px auto 8px;
+}
+.li-subtitle {
+    color: var(--text-light);
+    font-size: 0.85rem;
+    margin: 0;
+}
+
+/* ---------- Form fields ---------- */
+.li-field { margin-bottom: 16px; }
+.li-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+body.dark-theme .li-label { color: var(--gold-light); }
+
+.li-input {
+    width: 100%;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.li-input:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .li-input:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.li-input::placeholder { color: var(--text-light); }
+
+/* ---------- Show-password checkbox ---------- */
+.li-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+    margin-bottom: 18px;
+}
+.li-check input[type=checkbox] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--gold);
+    cursor: pointer;
+    margin: 0;
+}
+
+/* ---------- Submit button ---------- */
+.li-submit {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.92rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+    letter-spacing: 0.02em;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s;
+    margin-top: 4px;
+}
+.li-submit:hover:not(:disabled) {
+    filter: brightness(1.07);
+    box-shadow: 0 6px 18px rgba(200,162,74,0.42);
+}
+.li-submit:active:not(:disabled) { transform: scale(0.98); }
+.li-submit:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+/* ---------- Footer ---------- */
+.li-footer {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-color);
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+.li-footer a {
+    color: var(--gold-deep);
+    text-decoration: none;
+    font-weight: 700;
+    transition: color 0.15s;
+}
+body.dark-theme .li-footer a { color: var(--gold-light); }
+.li-footer a:hover { color: var(--gold); text-decoration: underline; }
+
+.li-back {
+    display: inline-block;
+    margin-top: 14px;
+    font-size: 0.74rem;
+    color: var(--text-light);
+    text-decoration: none;
+    transition: color 0.15s;
+}
+.li-back:hover { color: var(--gold); text-decoration: underline; }
+
+/* ---------- Password masking (unchanged) ---------- */
+.masked-password { -webkit-text-security: disc; }
+
+/* ============================================================
+   LOGIN SPLASH — AMESS Cosmetics (espresso + gold)
+   ============================================================ */
+#ox-login-splash {
+    position: fixed; inset: 0;
+    background: #0E0C08;
+    background-image: radial-gradient(circle at 50% 35%, rgba(200,162,74,0.12), transparent 60%);
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 22px;
+    z-index: 99999;
+    visibility: hidden; opacity: 0;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+    pointer-events: none;
+}
+#ox-login-splash.show { visibility: visible; opacity: 1; pointer-events: auto; }
+
+#ox-login-splash .splash-spinner {
+    width: 64px; height: 64px;
+    border: 4px solid rgba(200,162,74,0.18);
+    border-top-color: #C8A24A;
+    border-radius: 50%;
+    animation: oxSplashSpin 0.9s linear infinite;
+    box-shadow: 0 6px 22px rgba(200,162,74,0.18);
+}
+#ox-login-splash .splash-logo {
+    font-family: var(--font-display, "Cormorant Garamond", Georgia, serif);
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    background: var(--gold-gradient, linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: #C8A24A;
+}
+#ox-login-splash .splash-msg {
+    color: #A8997A;
+    font-size: 0.86rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}
+@keyframes oxSplashSpin { to { transform: rotate(360deg); } }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 480px) {
+    .li-card { padding: 26px 18px 22px; }
+    .li-title { font-size: 1.6rem; }
+}
+</style>
+
+<div class="li">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="li-offline hidden">
+        {{ t("auth.login_offline_banner") }}
+    </div>
+
+    <div class="li-wrap">
+        <div class="li-card">
+
+            <div class="li-head">
+                <div class="li-eyebrow">AMESS COSMETICS</div>
+                <h2 class="li-title">{{ t("auth.login_title") }}</h2>
+                <div class="li-rule"></div>
+                <p class="li-subtitle">{{ t("auth.login_subtitle") }}</p>
             </div>
-            <div class="mb-4">
-                <label class="block text-gray-700 text-sm font-bold mb-2">{{ t("auth.login_password") }}</label>
-                <input type="text" id="password" name="password" required autocomplete="off" class="masked-password"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            </div>
-            <div class="mb-6">
-                <label class="flex items-center">
-                    <input type="checkbox" id="showPassword" class="mr-2">
-                    <span class="text-sm text-gray-600">{{ t("auth.show_password") }}</span>
+
+            <form id="loginForm" autocomplete="off">
+
+                <div class="li-field">
+                    <label class="li-label" for="username">{{ t("auth.login_username") }}</label>
+                    <input type="text" id="username" name="username" required autocomplete="off"
+                           class="li-input" placeholder="Your username">
+                </div>
+
+                <div class="li-field">
+                    <label class="li-label" for="password">{{ t("auth.login_password") }}</label>
+                    <input type="text" id="password" name="password" required autocomplete="off"
+                           class="li-input masked-password" placeholder="Your password">
+                </div>
+
+                <label class="li-check">
+                    <input type="checkbox" id="showPassword">
+                    <span>{{ t("auth.show_password") }}</span>
                 </label>
-            </div>
-            <button type="submit" id="loginBtn" class="w-full bg-teal-500 hover:bg-teal-600 text-white font-bold py-2 px-4 rounded-lg transition">
-                {{ t("auth.login_btn") }}
-            </button>
-        </form>
-        
-        <div class="mt-6 text-center">
-            <p class="text-gray-600">{{ t("auth.login_no_account") }} 
-                <a href="/signup" class="text-indigo-600 hover:underline">{{ t("auth.signup_link") }}</a>
-            </p>
-            <div class="mt-4">
-                <a href="/offline/" class="text-xs text-gray-500 hover:text-indigo-600 underline">← Back to mode selection</a>
+
+                <button type="submit" id="loginBtn" class="li-submit">
+                    {{ t("auth.login_btn") }}
+                </button>
+            </form>
+
+            <div class="li-footer">
+                <p style="margin: 0;">
+                    {{ t("auth.login_no_account") }}
+                    <a href="/signup">{{ t("auth.signup_link") }}</a>
+                </p>
+                <a href="/offline/" class="li-back">&larr; Back to mode selection</a>
             </div>
         </div>
     </div>
@@ -48,13 +309,13 @@
 
 <div id="ox-login-splash">
     <div class="splash-spinner"></div>
-    <div class="splash-logo">OX SMART</div>
+    <div class="splash-logo">AMESS COSMETICS</div>
     <div class="splash-msg" id="oxSplashMsg">Signing you in…</div>
 </div>
 
 <script>
     // ============================================================
-    //  CLEAR ALL BROWSER DATA (localStorage, sessionStorage, IndexedDB, caches)
+    //  SPLASH HELPERS
     // ============================================================
     function showLoginSplash(msg) {
         const s = document.getElementById('ox-login-splash');
@@ -68,9 +329,12 @@
         if (s) s.classList.remove('show');
     }
 
+    // ============================================================
+    //  CLEAR ALL BROWSER DATA (localStorage, sessionStorage, IndexedDB, caches)
+    // ============================================================
     async function clearAllBrowserData() {
         console.log('🧹 Clearing all browser data...');
-        
+
         // 1. Clear localStorage
         try {
             const keysToPreserve = []; // Preserve nothing on login
@@ -81,13 +345,13 @@
             });
             console.log('✅ localStorage cleared');
         } catch(e) { console.warn('localStorage clear failed:', e); }
-        
+
         // 2. Clear sessionStorage
         try {
             sessionStorage.clear();
             console.log('✅ sessionStorage cleared');
         } catch(e) { console.warn('sessionStorage clear failed:', e); }
-        
+
         // 3. Clear IndexedDB databases
         const dbNames = [
             'OxSmartOfflineDB',
@@ -105,7 +369,7 @@
                 deleteRequest.onerror = () => console.warn(`⚠️ Failed to delete: ${dbName}`);
             } catch(e) {}
         }
-        
+
         // 4. Clear browser caches
         if ('caches' in window) {
             try {
@@ -114,7 +378,7 @@
                 console.log(`✅ Cleared ${cacheNames.length} caches`);
             } catch(e) { console.warn('Cache clear failed:', e); }
         }
-        
+
         console.log('🎉 All browser data cleared');
     }
 
@@ -139,16 +403,16 @@
             try {
                 const session = JSON.parse(storedUser);
                 const isExpired = session.expiresAt && Date.now() >= session.expiresAt;
-                
+
                 // If online, verify with server
                 if (navigator.onLine) {
                     fetch('/api/auth/check', { credentials: 'include' })
                         .then(res => res.json())
                         .then(data => {
-                            if (data.logged_in) { 
-                                if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) { 
-                                    console.log("Typing detected, skipping redirect"); 
-                                    return; 
+                            if (data.logged_in) {
+                                if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) {
+                                    console.log("Typing detected, skipping redirect");
+                                    return;
                                 }
                                 // Server says we're logged in – redirect
                                 console.log('Blocked redirect to home');
@@ -239,7 +503,7 @@
             passwordField.classList.add('masked-password');
         }
     });
-    
+
     // ============================================================
     //  HANDLE LOGIN SUBMISSION (with full data clear + 24h expiry)
     // ============================================================
@@ -252,14 +516,14 @@
         }
         const username = document.getElementById('username').value.trim();
         const password = document.getElementById('password').value;
-        
+
         // Show loading state
         const loginBtn = document.getElementById('loginBtn');
         const originalText = loginBtn.textContent;
         loginBtn.disabled = true;
         loginBtn.textContent = '{{ t("auth.login_logging_in") }}';
         showLoginSplash('Signing you in\u2026');
-        
+
         try {
             const response = await fetch('/api/auth/login', {
                 method: 'POST',
@@ -277,7 +541,7 @@
                 loginBtn.textContent = '{{ t("auth.login_clearing") }}';
                 showLoginSplash('Clearing old data\u2026');
                 await clearAllBrowserData();
-                
+
                 // ✅ Store NEW session with 24-hour expiry
                 const session = {
                     username: data.user.username,
@@ -288,7 +552,7 @@
                 };
                 localStorage.setItem('ox_user', JSON.stringify(session));
                 console.log('✅ New session stored for:', data.user.username);
-                
+
                 // ✅ Redirect with cache-buster to force fresh page load
                 loginBtn.textContent = '{{ t("auth.login_success_loading") }}';
                 showLoginSplash('Loading your workspace\u2026');
@@ -308,32 +572,4 @@
         }
     });
 </script>
-<style>
-.masked-password { -webkit-text-security: disc; }
-#ox-login-splash {
-    position: fixed; inset: 0;
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-    display: flex; align-items: center; justify-content: center;
-    flex-direction: column; gap: 24px;
-    z-index: 99999;
-    visibility: hidden; opacity: 0;
-    transition: opacity 0.25s ease, visibility 0.25s ease;
-    pointer-events: none;
-}
-#ox-login-splash.show { visibility: visible; opacity: 1; pointer-events: auto; }
-#ox-login-splash .splash-spinner {
-    width: 64px; height: 64px;
-    border: 4px solid rgba(99, 102, 241, 0.25);
-    border-top-color: #6366f1;
-    border-radius: 50%;
-    animation: oxSplashSpin 0.9s linear infinite;
-}
-#ox-login-splash .splash-logo {
-    color: #a5b4fc; font-size: 1.6rem; font-weight: 800; letter-spacing: 2px;
-}
-#ox-login-splash .splash-msg {
-    color: #cbd5e1; font-size: 0.9rem; font-weight: 500;
-}
-@keyframes oxSplashSpin { to { transform: rotate(360deg); } }
-</style>
 {% endblock %}

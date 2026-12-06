@@ -1,618 +1,836 @@
-{% extends 'base.html' %}
+{% extends "base.html" %}
 
 {% block content %}
-<!-- Offline banner (hidden by default) -->
-<div id="offlineBanner" class="mb-3 md:mb-4 bg-red-100 border border-red-400 text-red-700 px-3 py-2 md:px-4 md:py-3 rounded text-sm md:text-base hidden">
-    ⚠️ You are offline – showing cached data. Data will update when you reconnect.
-</div>
+{% set CURRENCY = settings.currency_symbol if settings else '₵' %}
+{% macro T(key, fallback) %}{{ t(key) if t(key) != key else fallback }}{% endmacro %}
 
-<!-- Header with date range, time range and real-time clock -->
-<div class="flex flex-wrap justify-between items-center gap-3 md:gap-4 mb-4 md:mb-6">
-    <div class="flex items-center gap-2">
-        <h1 class="text-2xl md:text-3xl font-bold text-gray-800">{{ t('dashboard.title') }}</h1>
-        <span id="dataSourceBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-100 text-gray-500"></span>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Dashboard (scoped under .db)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.db { max-width: 1400px; margin: 0 auto; }
+.db .hidden { display: none !important; }
+.db input, .db select { border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); border-radius: 10px; padding: 8px 10px; font-size: 0.86rem; font-family: inherit; }
+.db input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* ---------- Header ---------- */
+.db-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.db-eyebrow { font-size: 0.68rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold-deep); font-weight: 600; }
+body.dark-theme .db-eyebrow { color: var(--gold-light); }
+.db-title { font-family: var(--font-display) !important; font-size: 2.1rem; font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; margin-top: 2px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.db-rule { height: 2px; width: 64px; background: var(--gold-gradient); border-radius: 2px; margin-top: 8px; }
+.db-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 0.66rem; font-family: ui-monospace, Consolas, monospace; font-weight: 600; letter-spacing: 0.02em; border: 1px solid var(--border-color); background: var(--hover-bg); color: var(--text-light); }
+
+/* ---------- Filters ---------- */
+.db-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.db-tools__group { display: flex; align-items: center; gap: 6px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 4px 6px; }
+.db-tools__group input { border: 0; padding: 5px 8px; background: transparent; }
+.db-tools__sep { font-size: 0.7rem; color: var(--text-light); font-weight: 600; padding: 0 2px; }
+.db-clock { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: var(--gold-deep); font-weight: 600; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-card); }
+body.dark-theme .db-clock { color: var(--gold-light); }
+
+/* ---------- Buttons ---------- */
+.db-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border: 1px solid transparent; border-radius: 10px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: filter .15s, box-shadow .15s, background .15s, transform .1s; line-height: 1.2; font-family: inherit; }
+.db-btn:active { transform: scale(0.97); }
+.db-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.db-btn--sm { padding: 6px 11px; font-size: 0.78rem; }
+.db-btn--gold { background: var(--gold-gradient); color: var(--text-on-gold); }
+.db-btn--gold:hover { filter: brightness(1.07); box-shadow: 0 4px 12px rgba(200,162,74,.4); }
+.db-btn--soft { background: var(--hover-bg); color: var(--text-secondary); border-color: var(--border-color); }
+.db-btn--soft:hover { background: var(--gold-soft); color: var(--text-primary); }
+
+/* ---------- Offline banner ---------- */
+.db-offline { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; font-size: 0.86rem; border: 1px solid #E8B4B4; border-left: 4px solid var(--danger); background: #FBE0E0; color: #8F2A2A; }
+body.dark-theme .db-offline { background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5; }
+
+/* ---------- KPI strip — auto-fit so 4 or 5 cards both sit evenly ---------- */
+.db-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.db-kpi { background: var(--bg-card); border: 1px solid var(--border-color); border-top: 3px solid var(--gold); border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px var(--shadow-color); min-width: 0; }
+.db-kpi--ok   { border-top-color: var(--success, #3E9B6A); }
+.db-kpi--bad  { border-top-color: var(--danger, #D64545); }
+.db-kpi--warn { border-top-color: var(--warning, #C98A12); }
+/* Info class kept for backwards-compat but now gold, matching products/purchases default */
+.db-kpi--info { border-top-color: var(--gold); }
+.db-kpi__label { font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-light); font-weight: 600; }
+.db-kpi__value { font-family: var(--font-display); font-size: 1.55rem; font-weight: 700; margin-top: 4px; line-height: 1.15; word-break: break-word; }
+.db-kpi__sub { font-size: 0.7rem; color: var(--text-light); margin-top: 2px; }
+
+/* ---------- Two-column layout ---------- */
+.db-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+@media (max-width: 1023px) { .db-grid2 { grid-template-columns: minmax(0, 1fr); } }
+.db-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 1px 3px var(--shadow-color); padding: 14px 16px; display: flex; flex-direction: column; }
+.db-panel__title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.db-panel__title h2 { font-size: 1.05rem; margin: 0; }
+.db-sub { font-size: 0.74rem; color: var(--text-light); line-height: 1.5; }
+
+/* ---------- Top products ---------- */
+.db-top { max-height: 20rem; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 4px; }
+.db-top-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border-color); border-left: 3px solid var(--gold); border-radius: 10px; background: var(--bg-card); font-size: 0.82rem; transition: background .15s; }
+.db-top-row:hover { background: var(--gold-soft); }
+.db-top-name { min-width: 0; color: var(--text-secondary); }
+.db-top-name strong { color: var(--text-primary); font-weight: 700; }
+.db-top-meta { color: var(--text-light); font-size: 0.72rem; }
+.db-top-qty { color: var(--gold-deep); font-weight: 700; white-space: nowrap; font-family: var(--font-display); }
+body.dark-theme .db-top-qty { color: var(--gold-light); }
+
+/* ---------- Pie chart ---------- */
+.db-pie { position: relative; width: 100%; height: 280px; max-height: 280px; }
+.db-pie canvas { width: 100% !important; height: 100% !important; }
+.db-pie__msg { text-align: center; color: var(--text-light); font-size: 0.84rem; padding: 24px 12px; line-height: 1.5; }
+
+/* ---------- Calendar ---------- */
+.db-cal { width: 100%; border-collapse: collapse; text-align: center; margin-bottom: 10px; }
+.db-cal th { font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-light); font-weight: 700; padding: 4px 0; }
+.db-cal__day { padding: 6px 4px; border-radius: 8px; cursor: pointer; font-size: 0.82rem; color: var(--text-secondary); transition: background .12s, color .12s; }
+.db-cal__day:hover { background: var(--gold-soft); color: var(--text-primary); }
+.db-cal__day.is-today { background: var(--hover-bg); font-weight: 700; color: var(--text-primary); }
+.db-cal__day.is-selected { background: var(--gold-gradient); color: var(--text-on-gold); font-weight: 700; }
+.db-cal__nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+.db-cal__month { font-weight: 700; font-size: 0.92rem; color: var(--text-primary); font-family: var(--font-display); letter-spacing: 0.02em; }
+
+/* ---------- Sales history ---------- */
+.db-hist { max-height: 18rem; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.db-hist-row { padding: 8px 10px; border: 1px solid var(--border-color); border-left: 3px solid var(--success, #3E9B6A); border-radius: 10px; background: var(--bg-card); }
+.db-hist-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.db-hist-date { font-size: 0.82rem; color: var(--text-secondary); font-weight: 600; }
+.db-hist-amount { font-family: var(--font-display); font-size: 1.02rem; font-weight: 700; color: var(--success, #3E9B6A); }
+.db-hist-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 3px; font-size: 0.74rem; color: var(--text-light); }
+.db-hist-note { font-size: 0.72rem; color: var(--warning, #C98A12); text-align: center; margin-top: 8px; }
+
+/* ---------- Empty ---------- */
+.db-empty { text-align: center; color: var(--text-light); font-size: 0.86rem; padding: 24px 12px; line-height: 1.6; }
+
+/* ---------- Scrollbars ---------- */
+.db-top::-webkit-scrollbar, .db-hist::-webkit-scrollbar { width: 7px; }
+.db-top::-webkit-scrollbar-track, .db-hist::-webkit-scrollbar-track { background: var(--hover-bg); border-radius: 10px; }
+.db-top::-webkit-scrollbar-thumb, .db-hist::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+body.dark-theme .db-top::-webkit-scrollbar-thumb, body.dark-theme .db-hist::-webkit-scrollbar-thumb { background: #4A4232; }
+
+@media (max-width: 640px) {
+    .db-title { font-size: 1.6rem; }
+    .db-panel { padding: 12px; }
+    .db-kpi__value { font-size: 1.25rem; }
+}
+</style>
+
+<div id="dashboardPage" class="db"
+     data-role="{{ 'admin' if current_user and current_user.role == 'admin' else 'user' }}"
+     data-currency="{{ CURRENCY }}"
+     data-threshold="{{ settings.low_stock_threshold if settings else 10 }}">
+
+    <div id="offlineBanner" class="db-offline hidden">
+        ⚠️ {{ T('dashboard.offline_banner', 'You are offline – showing cached data. Data will update when you reconnect.') }}
     </div>
-    <div class="flex flex-wrap items-center gap-2 md:gap-4">
-        <div class="flex items-center gap-1 md:gap-2">
-            <input type="date" id="startDate" class="border border-gray-300 rounded-lg px-2 py-1 md:px-3 md:py-2 text-xs md:text-sm">
-            <span class="text-gray-500 text-xs md:text-sm">to</span>
-            <input type="date" id="endDate" class="border border-gray-300 rounded-lg px-2 py-1 md:px-3 md:py-2 text-xs md:text-sm">
+
+    <header class="db-head">
+        <div>
+            <div class="db-eyebrow">{{ T('dashboard.eyebrow', 'Control room') }}</div>
+            <h1 class="db-title">
+                {{ t('dashboard.title') }}
+                <span id="dataSourceBadge" class="db-badge"></span>
+            </h1>
+            <div class="db-rule"></div>
         </div>
-        <div class="flex items-center gap-1 md:gap-2">
-            <input type="time" id="startTime" class="border border-gray-300 rounded-lg px-2 py-1 md:px-3 md:py-2 text-xs md:text-sm" step="60">
-            <span class="text-gray-500 text-xs md:text-sm">to</span>
-            <input type="time" id="endTime" class="border border-gray-300 rounded-lg px-2 py-1 md:px-3 md:py-2 text-xs md:text-sm" step="60">
-        </div>
-        <button id="applyFilterBtn" class="bg-teal-500 hover:bg-teal-600 text-white px-2.5 py-1 md:px-4 md:py-2 rounded-lg text-xs md:text-sm">{{ t('dashboard.apply_filter') }}</button>
-        <span id="clock" class="text-gray-500 font-mono text-xs md:text-sm"></span>
-    </div>
-</div>
-
-<!-- KPI Cards -->
-<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 md:gap-4 mb-4 md:mb-6">
-    <div class="bg-white rounded-xl shadow-md p-2 md:p-4">
-        <p class="text-gray-500 text-[10px] md:text-sm">{{ t('dashboard.kpi.total_sales') }}</p>
-        <p id="salesValue" class="text-base md:text-2xl font-bold text-indigo-600">{{ settings.currency_symbol if settings else '₵' }}0</p>
-    </div>
-    {% if current_user and current_user.role == 'admin' %}
-    <div class="bg-white rounded-xl shadow-md p-2 md:p-4">
-        <p class="text-gray-500 text-[10px] md:text-sm">{{ t('dashboard.kpi.total_profit') }}</p>
-        <p id="profitValue" class="text-base md:text-2xl font-bold text-green-600">{{ settings.currency_symbol if settings else '₵' }}0</p>
-    </div>
-    {% endif %}
-    <div class="bg-white rounded-xl shadow-md p-2 md:p-4">
-        <p class="text-gray-500 text-[10px] md:text-sm">{{ t('dashboard.kpi.total_products') }}</p>
-        <p id="productsValue" class="text-base md:text-2xl font-bold text-blue-600">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-2 md:p-4">
-        <p class="text-gray-500 text-[10px] md:text-sm">{{ t('dashboard.kpi.total_batches') }}</p>
-        <p id="batchesValue" class="text-base md:text-2xl font-bold text-purple-600">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-2 md:p-4 col-span-2 md:col-span-1">
-        <p class="text-gray-500 text-[10px] md:text-sm">{{ t('dashboard.kpi.low_stock') }}</p>
-        <p id="lowStockValue" class="text-base md:text-2xl font-bold text-red-600">0</p>
-        <p class="text-[9px] text-gray-400 mt-0.5">{{ t('dashboard.kpi.low_stock_hint', n=(settings.low_stock_threshold if settings else 10)) }}</p>
-    </div>
-</div>
-
-<!-- Top Products & Low Stock Split -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 mb-4 md:mb-6">
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 flex flex-col">
-        <h2 class="text-base md:text-xl font-semibold mb-2 md:mb-3">{{ t('dashboard.top_products') }}</h2>
-        <div id="topProductsList" class="flex-1 max-h-60 md:max-h-80 overflow-y-auto space-y-1 md:space-y-2 pr-2"></div>
-        <p class="text-[10px] md:text-xs text-gray-400 mt-1 md:mt-2">{{ t('dashboard.note.top_products') }}</p>
-    </div>
-
-    {% set low_stock_category = 'all' %}
-    {% include '_low_stock_split.html' %}
-</div>
-
-<!-- Pie Chart & Sales History -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
-    <!-- Pie Chart -->
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4">
-        <h2 class="text-base md:text-xl font-semibold mb-2 md:mb-3">{{ t('dashboard.pie.title') }}</h2>
-        <div id="pieChartContainer" class="w-full mx-auto" style="height: 280px; max-height: 280px; position: relative;">
-            <canvas id="pieChart" style="width: 100% !important; height: 100% !important;"></canvas>
-        </div>
-        <div id="pieChartOfflineMsg" class="text-gray-500 text-center text-sm hidden">{{ t('dashboard.pie.offline') }}</div>
-    </div>
-    <!-- Sales History with Calendar -->
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 flex flex-col">
-        <div class="flex justify-between items-center mb-2 md:mb-3">
-            <h2 class="text-base md:text-xl font-semibold">{{ t('dashboard.sales_history') }}</h2>
-            <div class="flex items-center gap-1 md:gap-2">
-                <button id="todayHistoryBtn" class="bg-teal-500 hover:bg-teal-600 text-white px-2 py-0.5 md:px-3 md:py-1 rounded-lg text-xs md:text-sm">{{ t('dashboard.today') }}</button>
+        <div class="db-tools">
+            <div class="db-tools__group">
+                <input type="date" id="startDate" aria-label="From date">
+                <span class="db-tools__sep">→</span>
+                <input type="date" id="endDate" aria-label="To date">
             </div>
-        </div>
-        <!-- Calendar -->
-        <div id="calendarContainer" class="mb-3 md:mb-4">
-            <div class="flex justify-between items-center mb-1 md:mb-2">
-                <button id="prevMonthBtn" class="bg-gray-200 hover:bg-gray-300 px-2 py-0.5 md:px-3 md:py-1 rounded text-xs md:text-sm">&larr;</button>
-                <span id="calendarMonthYear" class="font-semibold text-sm md:text-base"></span>
-                <button id="nextMonthBtn" class="bg-gray-200 hover:bg-gray-300 px-2 py-0.5 md:px-3 md:py-1 rounded text-xs md:text-sm">&rarr;</button>
+            <div class="db-tools__group">
+                <input type="time" id="startTime" step="60" aria-label="From time">
+                <span class="db-tools__sep">→</span>
+                <input type="time" id="endTime" step="60" aria-label="To time">
             </div>
-            <table class="w-full text-center border-collapse" id="calTable">
-                <thead>
-                    <tr>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Su</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Mo</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Tu</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">We</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Th</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Fr</th>
-                        <th class="text-[8px] md:text-xs text-gray-500 py-0.5 md:py-1">Sa</th>
-                    </tr>
-                </thead>
-                <tbody id="calendarBody"></tbody>
-            </table>
+            <button id="applyFilterBtn" class="db-btn db-btn--gold db-btn--sm">{{ t('dashboard.apply_filter') }}</button>
+            <span id="clock" class="db-clock">--:--:--</span>
         </div>
-        <div id="salesHistoryList" class="flex-1 max-h-48 md:max-h-72 overflow-y-auto space-y-1 md:space-y-2 pr-2"></div>
+    </header>
+
+    <div class="db-kpis">
+        <div class="db-kpi">
+            <div class="db-kpi__label">{{ t('dashboard.kpi.total_sales') }}</div>
+            <div id="salesValue" class="db-kpi__value">{{ CURRENCY }}0</div>
+            <div class="db-kpi__sub">collected</div>
+        </div>
+        {% if current_user and current_user.role == 'admin' %}
+        <div class="db-kpi db-kpi--ok">
+            <div class="db-kpi__label">{{ t('dashboard.kpi.total_profit') }}</div>
+            <div id="profitValue" class="db-kpi__value">{{ CURRENCY }}0</div>
+            <div class="db-kpi__sub">net</div>
+        </div>
+        {% endif %}
+        <div class="db-kpi">
+            <div class="db-kpi__label">{{ t('dashboard.kpi.total_products') }}</div>
+            <div id="productsValue" class="db-kpi__value">0</div>
+            <div class="db-kpi__sub">catalogued</div>
+        </div>
+        <div class="db-kpi">
+            <div class="db-kpi__label">{{ t('dashboard.kpi.total_batches') }}</div>
+            <div id="batchesValue" class="db-kpi__value">0</div>
+            <div class="db-kpi__sub">in stock</div>
+        </div>
+        <div class="db-kpi db-kpi--bad">
+            <div class="db-kpi__label">{{ t('dashboard.kpi.low_stock') }}</div>
+            <div id="lowStockValue" class="db-kpi__value">0</div>
+            <div class="db-kpi__sub">{{ t('dashboard.kpi.low_stock_hint', n=(settings.low_stock_threshold if settings else 10)) }}</div>
+        </div>
+    </div>
+
+    <div class="db-grid2">
+        <div class="db-panel">
+            <div class="db-panel__title">
+                <h2>{{ t('dashboard.top_products') }}</h2>
+            </div>
+            <div id="topProductsList" class="db-top"></div>
+            <p class="db-sub" style="margin-top:8px;">{{ t('dashboard.note.top_products') }}</p>
+        </div>
+
+        {% set low_stock_category = 'all' %}
+        {% include '_low_stock_split.html' %}
+    </div>
+
+    <div class="db-grid2">
+        <div class="db-panel">
+            <div class="db-panel__title">
+                <h2>{{ t('dashboard.pie.title') }}</h2>
+            </div>
+            <div id="pieChartContainer" class="db-pie">
+                <canvas id="pieChart"></canvas>
+            </div>
+            <div id="pieChartOfflineMsg" class="db-pie__msg hidden">{{ t('dashboard.pie.offline') }}</div>
+        </div>
+
+        <div class="db-panel">
+            <div class="db-panel__title">
+                <h2>{{ t('dashboard.sales_history') }}</h2>
+                <button id="todayHistoryBtn" class="db-btn db-btn--soft db-btn--sm">{{ t('dashboard.today') }}</button>
+            </div>
+            <div id="calendarContainer">
+                <div class="db-cal__nav">
+                    <button id="prevMonthBtn" class="db-btn db-btn--soft db-btn--sm" aria-label="Previous month">&larr;</button>
+                    <span id="calendarMonthYear" class="db-cal__month"></span>
+                    <button id="nextMonthBtn" class="db-btn db-btn--soft db-btn--sm" aria-label="Next month">&rarr;</button>
+                </div>
+                <table class="db-cal" id="calTable">
+                    <thead>
+                        <tr>
+                            <th>Su</th><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th>
+                        </tr>
+                    </thead>
+                    <tbody id="calendarBody"></tbody>
+                </table>
+            </div>
+            <div id="salesHistoryList" class="db-hist"></div>
+        </div>
     </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
+/* global db, OX_ENV, OX_DATA, Chart, Notifications, t */
 (function () {
     'use strict';
 
-    // ============================================================
-    //  APK GATE + MODE FLAGS
-    // ============================================================
-    const IS_APK = (typeof OX_ENV !== 'undefined') && !!OX_ENV.useLocalDb;
-    const IS_ADMIN = {{ 'true' if (current_user and current_user.role == 'admin') else 'false' }};
+    var PAGE = document.getElementById('dashboardPage');
+    if (!PAGE) return;
 
-    const T = {
-        no_top_products: '{{ t("dashboard.no_top_products")|e }}',
-        select_range:    '{{ t("dashboard.select_range")|e }}',
-        no_history:      '{{ t("dashboard.no_history")|e }}',
-        offline_note:    '{{ t("dashboard.offline_note")|e }}',
-        alert_title:     '{{ t("dashboard.alert.title")|e }}',
-        alert_body:      '{{ t("dashboard.alert.body", n="__N__")|e }}',
-        alert_restock:   '{{ t("dashboard.alert.restock")|e }}',
-        and_more:        '{{ t("dashboard.and_more", n="__N__")|e }}',
+    // ---------- read all Jinja values from data-* ----------
+    var IS_ADMIN  = PAGE.getAttribute('data-role') === 'admin';
+    var CURRENCY  = PAGE.getAttribute('data-currency') || '₵';
+    var THRESHOLD = parseInt(PAGE.getAttribute('data-threshold'), 10) || 10;
+    var IS_APK    = !!(window.OX_ENV && window.OX_ENV.useLocalDb);
+    var DB        = window.db || null;
+
+    // ---------- i18n fallbacks (English) ----------
+    var I18N_KEYS = {
+        no_top_products: 'dashboard.no_top_products',
+        select_range:    'dashboard.select_range',
+        no_history:      'dashboard.no_history',
+        offline_note:    'dashboard.offline_note',
+        alert_title:     'dashboard.alert.title',
+        alert_body:      'dashboard.alert.body',
+        alert_restock:   'dashboard.alert.restock',
+        and_more:        'dashboard.and_more'
     };
-    function tt(key, fallback) {
-        const v = T[key];
-        return (v && v.length) ? v : (fallback || key);
+    var I18N_FALLBACK = {
+        no_top_products: 'No top products for this period',
+        select_range:    'Please select a date range first',
+        no_history:      'No sales history in this range',
+        offline_note:    'Showing cached data — will update when online',
+        alert_title:     'Low stock alert',
+        alert_body:      'These products are running low:',
+        alert_restock:   'Restock soon to keep selling.',
+        and_more:        '...and {N} more'
+    };
+
+    function applyParams(str, params) {
+        if (!params) return str;
+        for (var k in params) {
+            if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
+            var re = new RegExp('\\{' + k + '\\}|__' + k + '__', 'g');
+            str = str.replace(re, params[k]);
+        }
+        return str;
     }
 
-    document.addEventListener('DOMContentLoaded', async function () {
-        console.log('[dashboard] DOMContentLoaded — booting');
-
-        // ---------- badges & offline banner ----------
-        const badge = document.getElementById('dataSourceBadge');
-        if (badge) badge.textContent = IS_APK ? 'APK · Dexie' : 'Web · API';
-
-        function updateOfflineBanner() {
-            const banner = document.getElementById('offlineBanner');
-            if (!banner) return;
-            if (!navigator.onLine) banner.classList.remove('hidden');
-            else banner.classList.add('hidden');
+    function tt(key, params) {
+        var fullKey = I18N_KEYS[key] || ('dashboard.' + key);
+        if (typeof window.t === 'function') {
+            var v = window.t(fullKey);
+            if (v && v !== fullKey) return applyParams(v, params);
         }
-        window.addEventListener('online',  updateOfflineBanner);
-        window.addEventListener('offline', updateOfflineBanner);
+        return applyParams(I18N_FALLBACK[key] || key, params);
+    }
 
-        // ---------- state ----------
-        let pieChart = null;
-        let lowStockShown = false;
-        let startDate = null, endDate = null;
-        let startTime = null, endTime = null;
-        let selectedDate = null;
-        let calendarYear  = new Date().getFullYear();
-        let calendarMonth = new Date().getMonth();
+    // ---------- runtime helpers ----------
+    function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function money(v) { return CURRENCY + num(v).toFixed(2); }
 
-        const CURRENCY = '{{ settings.currency_symbol if settings else "₵" }}';
-        function formatMoney(amount) {
-            return CURRENCY + (parseFloat(amount) || 0).toFixed(2);
+    function escHtml(s) {
+        if (s === null || s === undefined) return '';
+        return String(s).replace(/[&<>"']/g, function (m) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+        });
+    }
+
+    function setText(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+    }
+
+    function notify(title, message, type) {
+        if (window.Notifications && typeof window.Notifications[type || 'info'] === 'function') {
+            try { return window.Notifications[type || 'info'](title, message); } catch (e) {}
         }
-        function escapeHtml(str) {
-            if (!str) return '';
-            return String(str).replace(/[&<>]/g, function (m) {
-                if (m === '&') return '&amp;';
-                if (m === '<') return '&lt;';
-                if (m === '>') return '&gt;';
-                return m;
-            });
-        }
-        function _setText(id, val) {
-            const el = document.getElementById(id);
-            if (el) el.innerText = val;
-        }
-        function generateColors(n) {
-            const colors = [];
-            for (let i = 0; i < n; i++) {
-                const hue = (i * 360 / n) % 360;
-                colors.push(`hsl(${hue}, 70%, 60%)`);
-            }
-            return colors;
-        }
+        window.alert(title + '\n\n' + message);
+    }
 
-        function updateClock() {
-            const clockEl = document.getElementById('clock');
-            if (!clockEl) return; // CLOCK_GUARD_V1
-            const now = new Date();
-            clockEl.innerText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            setTimeout(updateClock, 1000);
-        }
-        updateClock();
-
-        function getDateTimeRange() {
-            let startDateTime = null, endDateTime = null;
-            if (startDate) startDateTime = startTime ? `${startDate} ${startTime}:00` : `${startDate} 00:00:00`;
-            if (endDate)   endDateTime   = endTime   ? `${endDate} ${endTime}:00`       : `${endDate} 23:59:59`;
-            return { start_datetime: startDateTime, end_datetime: endDateTime };
-        }
-
-        // ---------- CALENDAR (null-safe + try/catch) ----------
-        function renderCalendar(year, month) {
-            const tbody   = document.getElementById('calendarBody');
-            const labelEl = document.getElementById('calendarMonthYear');
-            if (!tbody) { console.warn('[calendar] #calendarBody missing — abort render'); return; }
-            try {
-                const monthNames = ['January','February','March','April','May','June',
-                                    'July','August','September','October','November','December'];
-                if (labelEl) labelEl.innerText = `${monthNames[month]} ${year}`;
-
-                const firstDay = new Date(year, month, 1).getDay();
-                const daysInMonth = new Date(year, month + 1, 0).getDate();
-                const todayStr = new Date().toISOString().split('T')[0];
-
-                let html = '<tr>';
-                for (let i = 0; i < firstDay; i++) html += '<td></td>';
-                for (let d = 1; d <= daysInMonth; d++) {
-                    const dateStr = new Date(year, month, d).toISOString().split('T')[0];
-                    const isSelected = (selectedDate === dateStr);
-                    const isToday = (dateStr === todayStr);
-                    let cls = 'p-0.5 md:p-1 rounded cursor-pointer hover:bg-blue-100 text-xs md:text-sm ';
-                    if (isSelected)      cls += 'bg-blue-500 text-white hover:bg-blue-600 ';
-                    else if (isToday)    cls += 'bg-gray-200 font-bold ';
-                    html += `<td class="${cls}" data-date="${dateStr}">${d}</td>`;
-                    if ((firstDay + d) % 7 === 0) html += '</tr><tr>';
-                }
-                html += '</tr>';
-                tbody.innerHTML = html;
-                console.log('[calendar] rendered', daysInMonth, 'days for', month + 1, '/', year);
-
-                tbody.querySelectorAll('td[data-date]').forEach(td => {
-                    td.addEventListener('click', function () {
-                        const newDate = this.dataset.date;
-                        startDate = newDate; endDate = newDate;
-                        startTime = ''; endTime = '';
-                        selectedDate = newDate;
-                        const sd = document.getElementById('startDate');
-                        const ed = document.getElementById('endDate');
-                        const st = document.getElementById('startTime');
-                        const et = document.getElementById('endTime');
-                        if (sd) sd.value = newDate;
-                        if (ed) ed.value = newDate;
-                        if (st) st.value = '';
-                        if (et) et.value = '';
-                        loadDashboard();
-                        renderCalendar(calendarYear, calendarMonth);
-                    });
-                });
-            } catch (e) {
-                console.error('[calendar] render failed:', e);
-            }
-        }
-
-        // ---------- BUTTON LISTENERS (fully null-guarded) ----------
+    // ---------- CSS variable reader (for Chart.js) ----------
+    function cssVar(name, fallback) {
         try {
-            const prevBtn = document.getElementById('prevMonthBtn');
-            if (prevBtn) prevBtn.addEventListener('click', function () {
-                if (calendarMonth === 0) { calendarMonth = 11; calendarYear--; }
-                else { calendarMonth--; }
-                renderCalendar(calendarYear, calendarMonth);
-            });
+            var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+            return v || fallback || '';
+        } catch (e) { return fallback || ''; }
+    }
 
-            const nextBtn = document.getElementById('nextMonthBtn');
-            if (nextBtn) nextBtn.addEventListener('click', function () {
-                if (calendarMonth === 11) { calendarMonth = 0; calendarYear++; }
-                else { calendarMonth++; }
-                renderCalendar(calendarYear, calendarMonth);
-            });
+    // Diverse palette for the pie chart — brand gold leads the first slice,
+    // then distinct hues (Tableau-10 inspired + extras) so every slice is
+    // visually different, in both light and dark themes.
+    function generateColors(n) {
+        var palette = [
+            cssVar('--gold', '#C8A24A'),   // 1. brand gold
+            '#4E79A7',                     // 2. blue
+            '#F28E2B',                     // 3. orange
+            '#59A14F',                     // 4. green
+            '#B07AA1',                     // 5. purple
+            '#E15759',                     // 6. red
+            '#76B7B2',                     // 7. teal
+            '#FF9DA7',                     // 8. pink
+            '#9C755F',                     // 9. brown
+            '#BAB0AC',                     // 10. grey
+            '#EDC948',                     // 11. yellow
+            '#8CD17D',                     // 12. lime
+            '#9CC0F0',                     // 13. sky
+            '#A46FBA',                     // 14. plum
+            '#2B5C99',                     // 15. deep blue
+            '#C44E52'                      // 16. crimson
+        ];
+        var out = [];
+        for (var i = 0; i < n; i++) out.push(palette[i % palette.length]);
+        return out;
+    }
 
-            const todayBtn = document.getElementById('todayHistoryBtn');
-            if (todayBtn) todayBtn.addEventListener('click', function () {
-                const today = new Date().toISOString().split('T')[0];
-                startDate = today; endDate = today;
-                startTime = ''; endTime = '';
-                selectedDate = today;
-                const sd = document.getElementById('startDate');
-                const ed = document.getElementById('endDate');
-                const st = document.getElementById('startTime');
-                const et = document.getElementById('endTime');
-                if (sd) sd.value = today;
-                if (ed) ed.value = today;
-                if (st) st.value = '';
-                if (et) et.value = '';
-                const now = new Date();
-                calendarYear = now.getFullYear();
-                calendarMonth = now.getMonth();
-                renderCalendar(calendarYear, calendarMonth);
-                loadDashboard();
-            });
+    // ---------- theme Chart.js defaults ----------
+    function themeChart() {
+        if (!window.Chart) return;
+        var isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+                  || document.body.classList.contains('dark-theme');
+        Chart.defaults.color = cssVar('--text-primary', isDark ? '#EFE6D0' : '#231C0F');
+        Chart.defaults.borderColor = cssVar('--border-color', isDark ? 'rgba(239,230,208,.1)' : 'rgba(0,0,0,.08)');
+        try {
+            var fam = cssVar('--app-font-family', '');
+            if (fam) Chart.defaults.font.family = fam;
+        } catch (e) {}
+    }
+    themeChart();
 
-            const applyBtn = document.getElementById('applyFilterBtn');
-            if (applyBtn) applyBtn.addEventListener('click', applyFilter);
+    // ---------- state ----------
+    var pieChart = null;
+    var lowStockShown = false;
+    var startDate = null, endDate = null;
+    var startTime = null, endTime = null;
+    var selectedDate = null;
+    var calendarYear  = new Date().getFullYear();
+    var calendarMonth = new Date().getMonth();
+
+    // ---------- offline banner ----------
+    function updateOfflineBanner() {
+        var banner = document.getElementById('offlineBanner');
+        if (!banner) return;
+        banner.classList.toggle('hidden', navigator.onLine);
+    }
+    window.addEventListener('online',  updateOfflineBanner);
+    window.addEventListener('offline', updateOfflineBanner);
+
+    // ---------- clock ----------
+    function updateClock() {
+        var clockEl = document.getElementById('clock');
+        if (!clockEl) return;
+        var now = new Date();
+        clockEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setTimeout(updateClock, 1000);
+    }
+    updateClock();
+
+    // ---------- date/time range ----------
+    function getDateTimeRange() {
+        var sdt = null, edt = null;
+        if (startDate) sdt = startTime ? (startDate + ' ' + startTime + ':00') : (startDate + ' 00:00:00');
+        if (endDate)   edt = endTime   ? (endDate   + ' ' + endTime   + ':00') : (endDate   + ' 23:59:59');
+        return { start_datetime: sdt, end_datetime: edt };
+    }
+
+    // ---------- calendar ----------
+    function renderCalendar(year, month) {
+        var tbody   = document.getElementById('calendarBody');
+        var labelEl = document.getElementById('calendarMonthYear');
+        if (!tbody) { console.warn('[calendar] #calendarBody missing'); return; }
+        try {
+            var monthNames = ['January','February','March','April','May','June',
+                              'July','August','September','October','November','December'];
+            if (labelEl) labelEl.textContent = monthNames[month] + ' ' + year;
+
+            var firstDay = new Date(year, month, 1).getDay();
+            var daysInMonth = new Date(year, month + 1, 0).getDate();
+            var todayStr = new Date().toISOString().split('T')[0];
+
+            var html = '<tr>';
+            for (var i = 0; i < firstDay; i++) html += '<td></td>';
+            for (var d = 1; d <= daysInMonth; d++) {
+                var dateStr = new Date(year, month, d).toISOString().split('T')[0];
+                var isSelected = (selectedDate === dateStr);
+                var isToday = (dateStr === todayStr);
+                var cls = 'db-cal__day ';
+                if (isSelected)   cls += 'is-selected ';
+                else if (isToday) cls += 'is-today ';
+                html += '<td class="' + cls + '" data-date="' + dateStr + '">' + d + '</td>';
+                if ((firstDay + d) % 7 === 0) html += '</tr><tr>';
+            }
+            html += '</tr>';
+            tbody.innerHTML = html;
+
+            Array.prototype.forEach.call(tbody.querySelectorAll('td[data-date]'), function (td) {
+                td.addEventListener('click', function () {
+                    var newDate = this.getAttribute('data-date');
+                    startDate = newDate; endDate = newDate;
+                    startTime = ''; endTime = '';
+                    selectedDate = newDate;
+                    var sd = document.getElementById('startDate');
+                    var ed = document.getElementById('endDate');
+                    var st = document.getElementById('startTime');
+                    var et = document.getElementById('endTime');
+                    if (sd) sd.value = newDate;
+                    if (ed) ed.value = newDate;
+                    if (st) st.value = '';
+                    if (et) et.value = '';
+                    loadDashboard();
+                    renderCalendar(calendarYear, calendarMonth);
+                });
+            });
         } catch (e) {
-            console.error('[dashboard] button setup failed:', e);
+            console.error('[calendar] render failed:', e);
+        }
+    }
+
+    // ---------- buttons ----------
+    var prevBtn = document.getElementById('prevMonthBtn');
+    if (prevBtn) prevBtn.addEventListener('click', function () {
+        if (calendarMonth === 0) { calendarMonth = 11; calendarYear--; }
+        else { calendarMonth--; }
+        renderCalendar(calendarYear, calendarMonth);
+    });
+
+    var nextBtn = document.getElementById('nextMonthBtn');
+    if (nextBtn) nextBtn.addEventListener('click', function () {
+        if (calendarMonth === 11) { calendarMonth = 0; calendarYear++; }
+        else { calendarMonth++; }
+        renderCalendar(calendarYear, calendarMonth);
+    });
+
+    var todayBtn = document.getElementById('todayHistoryBtn');
+    if (todayBtn) todayBtn.addEventListener('click', function () {
+        var today = new Date().toISOString().split('T')[0];
+        startDate = today; endDate = today;
+        startTime = ''; endTime = '';
+        selectedDate = today;
+        var sd = document.getElementById('startDate');
+        var ed = document.getElementById('endDate');
+        var st = document.getElementById('startTime');
+        var et = document.getElementById('endTime');
+        if (sd) sd.value = today;
+        if (ed) ed.value = today;
+        if (st) st.value = '';
+        if (et) et.value = '';
+        var now = new Date();
+        calendarYear = now.getFullYear();
+        calendarMonth = now.getMonth();
+        renderCalendar(calendarYear, calendarMonth);
+        loadDashboard();
+    });
+
+    var applyBtn = document.getElementById('applyFilterBtn');
+    if (applyBtn) applyBtn.addEventListener('click', applyFilter);
+
+    // ---------- main load ----------
+    async function loadDashboard() {
+        console.log('[dashboard] loadDashboard()');
+
+        if (!DB) {
+            console.warn('[dashboard] Dexie not available — showing empty states');
+            renderEmptyStates();
+            return;
         }
 
-        // ---------- MAIN LOAD ----------
-        async function loadDashboard() {
-            console.log('[dashboard] loadDashboard()');
+        updateOfflineBanner();
 
-            if (typeof db === 'undefined' || !db) {
-                console.warn('[dashboard] Dexie not available — showing empty');
-                // Still render calendar and empty states
-                renderEmptyStates();
-                return;
+        var summary = null;
+        var topProducts = [];
+        var salesHistory = [];
+        var lowStock = [];
+        var apiSuccess = false;
+
+        if (IS_APK && window.OX_DATA && window.OX_DATA.dashboard) {
+            try {
+                var range = getDateTimeRange();
+                var results = await Promise.all([
+                    OX_DATA.dashboard.summary(range),
+                    OX_DATA.dashboard.topProducts(range),
+                    OX_DATA.dashboard.salesHistory(range),
+                    OX_DATA.lowStock.split({ category: 'all' })
+                ]);
+                summary = results[0];
+                topProducts = results[1] || [];
+                salesHistory = results[2] || [];
+                var lowSplit = results[3];
+                lowStock = (lowSplit && lowSplit.product_level && lowSplit.product_level.low_stock) || [];
+                console.log('[dashboard] data from OX_DATA (Dexie)');
+            } catch (e) {
+                console.warn('[dashboard] OX_DATA fetch failed:', e);
             }
+        } else {
+            var range2 = getDateTimeRange();
+            var params = new URLSearchParams();
+            if (range2.start_datetime) params.append('start_datetime', range2.start_datetime);
+            if (range2.end_datetime)   params.append('end_datetime',   range2.end_datetime);
 
-            updateOfflineBanner();
+            var lowStockSplit = null;
 
-            let summary = null;
-            let topProducts = [];
-            let salesHistory = [];
-            let lowStock = [];
-            let apiSuccess = false;
-
-            if (IS_APK) {
+            if (navigator.onLine) {
                 try {
-                    const range = getDateTimeRange();
-                    const [sum, top, hist, lowSplit] = await Promise.all([
-                        OX_DATA.dashboard.summary(range),
-                        OX_DATA.dashboard.topProducts(range),
-                        OX_DATA.dashboard.salesHistory(range),
-                        OX_DATA.lowStock.split({ category: 'all' }),
+                    var summaryUrl  = '/api/dashboard/summary' + (params.toString() ? '?' + params.toString() : '');
+                    var topUrl      = '/api/dashboard/top_products' + (params.toString() ? '?' + params.toString() : '');
+                    var historyUrl  = '/api/dashboard/sales_history' + (params.toString() ? '?' + params.toString() : '');
+                    var lowStockUrl = '/api/low_stock/split?category=all';
+
+                    var responses = await Promise.all([
+                        fetch(summaryUrl), fetch(topUrl), fetch(historyUrl), fetch(lowStockUrl)
                     ]);
-                    summary = sum;
-                    topProducts = top || [];
-                    salesHistory = hist || [];
-                    lowStock = (lowSplit && lowSplit.product_level && lowSplit.product_level.low_stock) || [];
-                    console.log('[dashboard] data from OX_DATA (Dexie)');
-                } catch (e) {
-                    console.warn('[dashboard] OX_DATA fetch failed:', e);
-                }
-            } else {
-                const range = getDateTimeRange();
-                const params = new URLSearchParams();
-                if (range.start_datetime) params.append('start_datetime', range.start_datetime);
-                if (range.end_datetime)   params.append('end_datetime',   range.end_datetime);
+                    var summaryRes = responses[0];
+                    var topRes     = responses[1];
+                    var historyRes = responses[2];
+                    var lowStockRes = responses[3];
 
-                let lowStockSplit = null;
-
-                if (navigator.onLine) {
-                    try {
-                        const summaryUrl = `/api/dashboard/summary${params.toString() ? '?' + params.toString() : ''}`;
-                        const topUrl     = `/api/dashboard/top_products${params.toString() ? '?' + params.toString() : ''}`;
-                        const historyUrl = `/api/dashboard/sales_history${params.toString() ? '?' + params.toString() : ''}`;
-                        const lowStockUrl = '/api/low_stock/split?category=all';
-
-                        const [summaryRes, topRes, historyRes, lowStockRes] = await Promise.all([
-                            fetch(summaryUrl), fetch(topUrl), fetch(historyUrl), fetch(lowStockUrl)
-                        ]);
-
-                        if (summaryRes.ok) summary = await summaryRes.json();
-                        if (topRes.ok)     topProducts = (await topRes.json()) || [];
-                        if (historyRes.ok) salesHistory = (await historyRes.json()) || [];
-                        if (lowStockRes.ok) {
-                            lowStockSplit = await lowStockRes.json();
-                            if (lowStockSplit && lowStockSplit.product_level) {
-                                lowStock = lowStockSplit.product_level.low_stock || [];
-                            }
-                        }
-
-                        await db.cache.put({ key: 'dashboard_summary',         value: summary,       timestamp: Date.now() });
-                        await db.cache.put({ key: 'dashboard_top_products',    value: topProducts,   timestamp: Date.now() });
-                        await db.cache.put({ key: 'dashboard_sales_history',   value: salesHistory,  timestamp: Date.now() });
-                        await db.cache.put({ key: 'dashboard_low_stock_split', value: lowStockSplit, timestamp: Date.now() });
-                        await db.cache.put({ key: 'dashboard_last_update',     value: Date.now(),    timestamp: Date.now() });
-
-                        apiSuccess = true;
-                        console.log('[dashboard] data from API');
-                    } catch (e) {
-                        console.warn('[dashboard] API failed, falling back to cache:', e);
-                    }
-                }
-
-                if (!apiSuccess || !navigator.onLine) {
-                    try {
-                        const cachedSummary = await db.cache.get('dashboard_summary');
-                        if (cachedSummary) summary = cachedSummary.value;
-                        const cachedTop = await db.cache.get('dashboard_top_products');
-                        if (cachedTop) topProducts = cachedTop.value || [];
-                        const cachedHistory = await db.cache.get('dashboard_sales_history');
-                        if (cachedHistory) salesHistory = cachedHistory.value || [];
-
-                        const cachedSplit = await db.cache.get('dashboard_low_stock_split');
-                        if (cachedSplit && cachedSplit.value && cachedSplit.value.product_level) {
-                            lowStockSplit = cachedSplit.value;
+                    if (summaryRes.ok) summary = await summaryRes.json();
+                    if (topRes.ok)     topProducts = (await topRes.json()) || [];
+                    if (historyRes.ok) salesHistory = (await historyRes.json()) || [];
+                    if (lowStockRes.ok) {
+                        lowStockSplit = await lowStockRes.json();
+                        if (lowStockSplit && lowStockSplit.product_level) {
                             lowStock = lowStockSplit.product_level.low_stock || [];
-                        } else {
-                            const cachedLowStock = await db.cache.get('dashboard_low_stock');
-                            if (cachedLowStock) lowStock = cachedLowStock.value || [];
                         }
-                        console.log('[dashboard] data from Dexie cache');
-                    } catch (e) {
-                        console.warn('[dashboard] cache read failed:', e);
                     }
-                }
-            }
 
-            // ---------- KPI cards ----------
-            if (summary) {
-                _setText('salesValue',    formatMoney(summary.sales || 0));
-                if (IS_ADMIN) _setText('profitValue', formatMoney(summary.profit || 0));
-                _setText('productsValue', summary.total_products || 0);
-                _setText('batchesValue',  summary.total_batches || 0);
-                _setText('lowStockValue', lowStock ? lowStock.length : 0);
-            }
+                    await DB.cache.put({ key: 'dashboard_summary',         value: summary,       timestamp: Date.now() });
+                    await DB.cache.put({ key: 'dashboard_top_products',    value: topProducts,   timestamp: Date.now() });
+                    await DB.cache.put({ key: 'dashboard_sales_history',   value: salesHistory,  timestamp: Date.now() });
+                    await DB.cache.put({ key: 'dashboard_low_stock_split', value: lowStockSplit, timestamp: Date.now() });
+                    await DB.cache.put({ key: 'dashboard_last_update',     value: Date.now(),    timestamp: Date.now() });
 
-            // ---------- Top products ----------
-            const topContainer = document.getElementById('topProductsList');
-            if (topContainer) {
-                topContainer.innerHTML = '';
-                if (topProducts && topProducts.length) {
-                    topProducts.forEach((p, index) => {
-                        const div = document.createElement('div');
-                        div.className = 'border-b pb-1 flex justify-between items-center hover:bg-gray-50 p-1 rounded transition-colors text-xs md:text-sm';
-                        let medal = '';
-                        if (index === 0) medal = '🥇 ';
-                        else if (index === 1) medal = '🥈 ';
-                        else if (index === 2) medal = '🥉 ';
-                        div.innerHTML = `
-                            <span>${medal}<strong class="text-indigo-700">${escapeHtml(p.name)}</strong> <span class="text-gray-600 text-[10px] md:text-xs">(${escapeHtml(p.brand || '')} | ${escapeHtml(p.category || '')})</span></span>
-                            <span class="font-bold text-indigo-600 text-xs md:text-sm">${p.qty || 0} sold</span>
-                        `;
-                        topContainer.appendChild(div);
-                    });
-                } else {
-                    topContainer.innerHTML = '<div class="text-gray-400 text-center py-4 text-sm">' + tt('no_top_products') + '</div>';
-                }
-            }
-
-            // ---------- PIE CHART (fully guarded) ----------
-            if (pieChart) { try { pieChart.destroy(); } catch (e) {} pieChart = null; }
-
-            const ctx        = document.getElementById('pieChart');
-            const container  = document.getElementById('pieChartContainer');
-            const offlineMsg = document.getElementById('pieChartOfflineMsg');
-
-            // Start hidden — only show on successful render
-            if (container) container.classList.add('hidden');
-            if (offlineMsg) offlineMsg.classList.add('hidden');
-
-            if (!topProducts || topProducts.length === 0) {
-                if (offlineMsg) {
-                    offlineMsg.textContent = 'No product data in this range';
-                    offlineMsg.classList.remove('hidden');
-                }
-            } else if (typeof Chart === 'undefined') {
-                console.warn('[pie] Chart.js not loaded — hiding chart area');
-                if (offlineMsg) {
-                    offlineMsg.textContent = 'Chart library unavailable — see Top Products list above';
-                    offlineMsg.classList.remove('hidden');
-                }
-            } else if (!ctx || !container) {
-                console.warn('[pie] #pieChart or #pieChartContainer missing');
-            } else {
-                try {
-                    let labels = topProducts.map(p => {
-                        const n = p.name || '';
-                        return n.substring(0, 15) + (n.length > 15 ? '...' : '');
-                    });
-                    let values = topProducts.map(p => p.qty || 0);
-                    if (values.length > 8) {
-                        const t8 = values.slice(0, 8);
-                        const l8 = labels.slice(0, 8);
-                        t8.push(values.slice(8).reduce((a, b) => a + b, 0));
-                        l8.push('Others');
-                        labels = l8; values = t8;
-                    }
-                    pieChart = new Chart(ctx, {
-                        type: 'pie',
-                        data: {
-                            labels,
-                            datasets: [{ data: values, backgroundColor: generateColors(labels.length) }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } }
-                            }
-                        }
-                    });
-                    if (container) container.classList.remove('hidden');
-                    if (offlineMsg) offlineMsg.classList.add('hidden');
-                    console.log('[pie] chart rendered with', labels.length, 'slices');
+                    apiSuccess = true;
+                    console.log('[dashboard] data from API');
                 } catch (e) {
-                    console.error('[pie] chart render failed:', e);
-                    if (container) container.classList.add('hidden');
-                    if (offlineMsg) {
-                        offlineMsg.textContent = 'Chart error — see Top Products list above';
-                        offlineMsg.classList.remove('hidden');
-                    }
+                    console.warn('[dashboard] API failed, falling back to cache:', e);
                 }
             }
 
-            // ---------- Sales history ----------
-            const historyContainer = document.getElementById('salesHistoryList');
-            if (historyContainer) {
-                historyContainer.innerHTML = '';
-                if (salesHistory && salesHistory.length) {
-                    salesHistory.forEach(item => {
-                        const div = document.createElement('div');
-                        div.className = 'border-b pb-1 md:pb-2 mb-1 md:mb-2 hover:bg-gray-50 p-1 rounded transition-colors';
-                        div.innerHTML = `
-                            <div class="flex justify-between items-center">
-                                <span class="font-medium text-gray-700 text-xs md:text-sm">${item.date}</span>
-                                <span class="font-bold text-green-600 text-xs md:text-base">${formatMoney(item.total_sales)}</span>
-                            </div>
-                            <div class="text-[10px] md:text-sm text-gray-500 flex justify-between">
-                                ${IS_ADMIN ? `<span>Profit: ${formatMoney(item.profit)}</span>` : '<span></span>'}
-                                <span>Discount: ${formatMoney(item.discount)}</span>
-                            </div>
-                        `;
-                        historyContainer.appendChild(div);
-                    });
-                    if (!navigator.onLine) {
-                        const note = document.createElement('div');
-                        note.className = 'text-[10px] md:text-xs text-amber-500 mt-2 text-center';
-                        note.innerText = tt('offline_note');
-                        historyContainer.appendChild(note);
+            if (!apiSuccess || !navigator.onLine) {
+                try {
+                    var cachedSummary = await DB.cache.get('dashboard_summary');
+                    if (cachedSummary) summary = cachedSummary.value;
+                    var cachedTop = await DB.cache.get('dashboard_top_products');
+                    if (cachedTop) topProducts = cachedTop.value || [];
+                    var cachedHistory = await DB.cache.get('dashboard_sales_history');
+                    if (cachedHistory) salesHistory = cachedHistory.value || [];
+
+                    var cachedSplit = await DB.cache.get('dashboard_low_stock_split');
+                    if (cachedSplit && cachedSplit.value && cachedSplit.value.product_level) {
+                        lowStockSplit = cachedSplit.value;
+                        lowStock = lowStockSplit.product_level.low_stock || [];
+                    } else {
+                        var cachedLowStock = await DB.cache.get('dashboard_low_stock');
+                        if (cachedLowStock) lowStock = cachedLowStock.value || [];
                     }
-                } else {
-                    historyContainer.innerHTML = '<div class="text-gray-400 text-center py-4 text-sm">' + tt('no_history') + '</div>';
+                    console.log('[dashboard] data from Dexie cache');
+                } catch (e) {
+                    console.warn('[dashboard] cache read failed:', e);
                 }
             }
-
-            // ---------- Low stock alert ----------
-            if (!lowStockShown && lowStock && lowStock.length > 0) {
-                const previewList = lowStock.slice(0, 5).map(item => {
-                    return `• ${item.name} (${item.brand}) - ${item.total_remaining != null ? item.total_remaining : item.stock} left`;
-                }).join('\n');
-                const moreCount = lowStock.length > 5 ? '\n\n' + tt('and_more').replace('__N__', lowStock.length - 5) : '';
-                setTimeout(() => {
-                    alert(tt('alert_title') + '\n\n' + tt('alert_body').replace('__N__', lowStock.length) + '\n\n' + previewList + moreCount + '\n\n' + tt('alert_restock'));
-                }, 100);
-                lowStockShown = true;
-            }
-
-            console.log('[dashboard] loadDashboard complete');
         }
 
-        function renderEmptyStates() {
-            const topContainer = document.getElementById('topProductsList');
-            if (topContainer) topContainer.innerHTML = '<div class="text-gray-400 text-center py-4 text-sm">' + tt('no_top_products') + '</div>';
-            const historyContainer = document.getElementById('salesHistoryList');
-            if (historyContainer) historyContainer.innerHTML = '<div class="text-gray-400 text-center py-4 text-sm">' + tt('no_history') + '</div>';
-            const container = document.getElementById('pieChartContainer');
-            if (container) container.classList.add('hidden');
-            const offlineMsg = document.getElementById('pieChartOfflineMsg');
+        // ---------- KPIs ----------
+        if (summary) {
+            setText('salesValue',    money(summary.sales || 0));
+            if (IS_ADMIN) setText('profitValue', money(summary.profit || 0));
+            setText('productsValue', summary.total_products || 0);
+            setText('batchesValue',  summary.total_batches || 0);
+            setText('lowStockValue', lowStock ? lowStock.length : 0);
+        }
+
+        // ---------- top products ----------
+        var topContainer = document.getElementById('topProductsList');
+        if (topContainer) {
+            topContainer.innerHTML = '';
+            if (topProducts && topProducts.length) {
+                topProducts.forEach(function (p, index) {
+                    var div = document.createElement('div');
+                    div.className = 'db-top-row';
+                    var medal = '';
+                    if (index === 0) medal = '🥇 ';
+                    else if (index === 1) medal = '🥈 ';
+                    else if (index === 2) medal = '🥉 ';
+                    div.innerHTML =
+                        '<span class="db-top-name">' + medal +
+                            '<strong>' + escHtml(p.name) + '</strong> ' +
+                            '<span class="db-top-meta">(' + escHtml(p.brand || '') + ' | ' + escHtml(p.category || '') + ')</span>' +
+                        '</span>' +
+                        '<span class="db-top-qty">' + (p.qty || 0) + ' sold</span>';
+                    topContainer.appendChild(div);
+                });
+            } else {
+                topContainer.innerHTML = '<div class="db-empty">' + tt('no_top_products') + '</div>';
+            }
+        }
+
+        // ---------- pie chart ----------
+        if (pieChart) { try { pieChart.destroy(); } catch (e) {} pieChart = null; }
+
+        var ctx        = document.getElementById('pieChart');
+        var container  = document.getElementById('pieChartContainer');
+        var offlineMsg = document.getElementById('pieChartOfflineMsg');
+
+        if (container) container.classList.add('hidden');
+        if (offlineMsg) offlineMsg.classList.add('hidden');
+
+        if (!topProducts || topProducts.length === 0) {
             if (offlineMsg) {
-                offlineMsg.textContent = 'No data available';
+                offlineMsg.textContent = 'No product data in this range';
                 offlineMsg.classList.remove('hidden');
             }
-        }
-
-        function applyFilter() {
-            const sd = document.getElementById('startDate');
-            const ed = document.getElementById('endDate');
-            const st = document.getElementById('startTime');
-            const et = document.getElementById('endTime');
-            const start = sd ? sd.value : '';
-            const end   = ed ? ed.value : '';
-            const stv   = st ? st.value : '';
-            const etv   = et ? et.value : '';
-            if (!start && !end) { alert(tt('select_range')); return; }
-            startDate = start || null;
-            endDate   = end   || null;
-            startTime = stv   || null;
-            endTime   = etv   || null;
-            if (startDate && startDate === endDate) selectedDate = startDate;
-            else selectedDate = null;
-            if (startDate) {
-                const d = new Date(startDate);
-                calendarYear  = d.getFullYear();
-                calendarMonth = d.getMonth();
-                renderCalendar(calendarYear, calendarMonth);
+        } else if (!window.Chart) {
+            console.warn('[pie] Chart.js not loaded');
+            if (offlineMsg) {
+                offlineMsg.textContent = 'Chart library unavailable — see Top Products list above';
+                offlineMsg.classList.remove('hidden');
             }
-            loadDashboard();
+        } else if (!ctx || !container) {
+            console.warn('[pie] #pieChart or #pieChartContainer missing');
+        } else {
+            try {
+                var labels = topProducts.map(function (p) {
+                    var n = p.name || '';
+                    return n.substring(0, 15) + (n.length > 15 ? '...' : '');
+                });
+                var values = topProducts.map(function (p) { return p.qty || 0; });
+                if (values.length > 8) {
+                    var t8 = values.slice(0, 8);
+                    var l8 = labels.slice(0, 8);
+                    t8.push(values.slice(8).reduce(function (a, b) { return a + b; }, 0));
+                    l8.push('Others');
+                    labels = l8; values = t8;
+                }
+
+                // Match slice borders to the card background so dark mode has no white gaps
+                var isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+                          || document.body.classList.contains('dark-theme');
+                var sliceBorder = cssVar('--bg-card', isDark ? '#1A150E' : '#FFFFFF');
+
+                pieChart = new Chart(ctx, {
+                    type: 'pie',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: values,
+                            backgroundColor: generateColors(labels.length),
+                            borderColor: sliceBorder,
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: {
+                                    boxWidth: 10,
+                                    padding: 8,
+                                    font: { size: 10 },
+                                    color: Chart.defaults.color
+                                }
+                            }
+                        }
+                    }
+                });
+                if (container) container.classList.remove('hidden');
+                if (offlineMsg) offlineMsg.classList.add('hidden');
+                console.log('[pie] chart rendered with', labels.length, 'slices');
+            } catch (e) {
+                console.error('[pie] chart render failed:', e);
+                if (container) container.classList.add('hidden');
+                if (offlineMsg) {
+                    offlineMsg.textContent = 'Chart error — see Top Products list above';
+                    offlineMsg.classList.remove('hidden');
+                }
+            }
         }
 
-        // ---------- INITIALISE ----------
-        const today = new Date().toISOString().split('T')[0];
-        const _sd = document.getElementById('startDate');
-        const _ed = document.getElementById('endDate');
-        const _st = document.getElementById('startTime');
-        const _et = document.getElementById('endTime');
-        if (_sd) _sd.value = today;
-        if (_ed) _ed.value = today;
-        if (_st) _st.value = '00:00';
-        if (_et) _et.value = '23:59';
-        startDate = today; endDate = today;
-        startTime = '00:00'; endTime = '23:59';
-        selectedDate = today;
+        // ---------- sales history ----------
+        var historyContainer = document.getElementById('salesHistoryList');
+        if (historyContainer) {
+            historyContainer.innerHTML = '';
+            if (salesHistory && salesHistory.length) {
+                salesHistory.forEach(function (item) {
+                    var div = document.createElement('div');
+                    div.className = 'db-hist-row';
+                    div.innerHTML =
+                        '<div class="db-hist-line">' +
+                            '<span class="db-hist-date">' + escHtml(item.date || '') + '</span>' +
+                            '<span class="db-hist-amount">' + money(item.total_sales) + '</span>' +
+                        '</div>' +
+                        '<div class="db-hist-meta">' +
+                            (IS_ADMIN ? '<span>Profit: ' + money(item.profit) + '</span>' : '<span></span>') +
+                            '<span>Discount: ' + money(item.discount) + '</span>' +
+                        '</div>';
+                    historyContainer.appendChild(div);
+                });
+                if (!navigator.onLine) {
+                    var note = document.createElement('div');
+                    note.className = 'db-hist-note';
+                    note.textContent = tt('offline_note');
+                    historyContainer.appendChild(note);
+                }
+            } else {
+                historyContainer.innerHTML = '<div class="db-empty">' + tt('no_history') + '</div>';
+            }
+        }
 
-        const now = new Date();
-        calendarYear  = now.getFullYear();
-        calendarMonth = now.getMonth();
+        // ---------- low stock alert (once per page) ----------
+        if (!lowStockShown && lowStock && lowStock.length > 0) {
+            var previewList = lowStock.slice(0, 5).map(function (item) {
+                var n = item.name || 'Item';
+                var b = item.brand || '';
+                var left = item.total_remaining != null ? item.total_remaining : item.stock;
+                return '• ' + n + ' (' + b + ') - ' + left + ' left';
+            }).join('\n');
+            var moreCount = lowStock.length > 5 ? '\n\n' + tt('and_more', { N: lowStock.length - 5 }) : '';
+            var body = tt('alert_body', { N: lowStock.length }) + '\n\n' + previewList + moreCount + '\n\n' + tt('alert_restock');
+            setTimeout(function () { notify(tt('alert_title'), body, 'warning'); }, 100);
+            lowStockShown = true;
+        }
 
-        // ← renderCalendar runs unconditionally, BEFORE any button setup
-        renderCalendar(calendarYear, calendarMonth);
+        console.log('[dashboard] loadDashboard complete');
+    }
 
-        window.addEventListener('beforeunload', function () { lowStockShown = false; });
+    // ---------- empty states ----------
+    function renderEmptyStates() {
+        var topContainer = document.getElementById('topProductsList');
+        if (topContainer) topContainer.innerHTML = '<div class="db-empty">' + tt('no_top_products') + '</div>';
+        var historyContainer = document.getElementById('salesHistoryList');
+        if (historyContainer) historyContainer.innerHTML = '<div class="db-empty">' + tt('no_history') + '</div>';
+        var container = document.getElementById('pieChartContainer');
+        if (container) container.classList.add('hidden');
+        var offlineMsg = document.getElementById('pieChartOfflineMsg');
+        if (offlineMsg) {
+            offlineMsg.textContent = 'No data available';
+            offlineMsg.classList.remove('hidden');
+        }
+    }
 
-        // ← loadDashboard runs regardless of button setup outcome
+    // ---------- apply filter ----------
+    function applyFilter() {
+        var sd = document.getElementById('startDate');
+        var ed = document.getElementById('endDate');
+        var st = document.getElementById('startTime');
+        var et = document.getElementById('endTime');
+        var start = sd ? sd.value : '';
+        var end   = ed ? ed.value : '';
+        var stv   = st ? st.value : '';
+        var etv   = et ? et.value : '';
+
+        if (!start && !end) { notify('Range required', tt('select_range'), 'warning'); return; }
+
+        startDate = start || null;
+        endDate   = end   || null;
+        startTime = stv   || null;
+        endTime   = etv   || null;
+
+        if (startDate && startDate === endDate) selectedDate = startDate;
+        else selectedDate = null;
+
+        if (startDate) {
+            var d = new Date(startDate);
+            calendarYear  = d.getFullYear();
+            calendarMonth = d.getMonth();
+            renderCalendar(calendarYear, calendarMonth);
+        }
         loadDashboard();
-        window.addEventListener('online', function () { loadDashboard(); });
+    }
 
-        console.log('[dashboard] init complete');
-    });
+    // ---------- init ----------
+    var today = new Date().toISOString().split('T')[0];
+    var _sd = document.getElementById('startDate');
+    var _ed = document.getElementById('endDate');
+    var _st = document.getElementById('startTime');
+    var _et = document.getElementById('endTime');
+    if (_sd) _sd.value = today;
+    if (_ed) _ed.value = today;
+    if (_st) _st.value = '00:00';
+    if (_et) _et.value = '23:59';
+    startDate = today; endDate = today;
+    startTime = '00:00'; endTime = '23:59';
+    selectedDate = today;
+
+    var now = new Date();
+    calendarYear  = now.getFullYear();
+    calendarMonth = now.getMonth();
+
+    // badge
+    var badge = document.getElementById('dataSourceBadge');
+    if (badge) badge.textContent = IS_APK ? 'APK · Dexie' : 'Web · API';
+
+    renderCalendar(calendarYear, calendarMonth);
+
+    window.addEventListener('beforeunload', function () { lowStockShown = false; });
+    window.addEventListener('online', function () { loadDashboard(); });
+
+    loadDashboard();
+
+    console.log('[dashboard] init complete');
+
+    // base.html can call this after a sync
+    window.loadDashboard = loadDashboard;
 })();
 </script>
 {% endblock %}

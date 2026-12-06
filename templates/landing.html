@@ -3,23 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>OX Smart POS</title>
+    <title>OX Smart POS - AMESS Cosmetics</title>
     <link rel="manifest" href="/static/manifest.json">
-    <meta name="theme-color" content="#00CFCF">
+    <meta name="theme-color" content="#C8A24A">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+    <!-- Brand display font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+
     <style>
         :root {
-            --bg: #0f172a;
-            --bg-card: #1e293b;
-            --bg-hover: #273449;
-            --border: #334155;
-            --border-soft: #1e293b;
-            --text: #e2e8f0;
-            --text-dim: #94a3b8;
-            --text-faint: #64748b;
-            --accent: #00CFCF;
-            --indigo: #a5b4fc;
+            --bg: #0E0C08;
+            --bg-card: #1A150E;
+            --bg-hover: #2A2216;
+            --border: #34291A;
+            --border-soft: #261E12;
+            --text: #EFE6D0;
+            --text-dim: #A8997A;
+            --text-faint: #857757;
+            --gold: #C8A24A;
+            --gold-light: #E6C878;
+            --gold-deep: #9A7B2F;
+            --gold-gradient: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            --font-display: "Cormorant Garamond", "Playfair Display", Georgia, "Times New Roman", serif;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         html, body { min-height: 100%; }
@@ -32,12 +41,17 @@
             -webkit-font-smoothing: antialiased;
             padding-bottom: env(safe-area-inset-bottom);
         }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #120F09; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb { background: #3A2E1D; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--gold-deep); }
 
-        /* ===== SPLASH — mimics native APK splash exactly ===== */
+        /* ===== SPLASH ===== */
         #oxSplashScreen {
             position: fixed;
             inset: 0;
-            background: #0f172a;
+            background: #0E0C08;
+            background-image: radial-gradient(circle at 50% 35%, rgba(200,162,74,0.10), transparent 60%);
             z-index: 99999;
             display: flex;
             flex-direction: column;
@@ -52,28 +66,57 @@
             opacity: 0;
             pointer-events: none;
         }
-        #oxSplashScreen img.ox-splash-img {
-            width: 220px;
-            max-width: 65vw;
-            height: auto;
-            margin-bottom: 6px;
+        #oxSplashScreen .splash-logo-badge {
+            width: 96px;
+            height: 96px;
+            border-radius: 26px;
+            background: var(--gold-gradient);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 48px;
+            margin-bottom: 22px;
+            box-shadow: 0 14px 36px rgba(200,162,74,0.35), inset 0 1px 0 rgba(255,255,255,0.25);
             animation: oxSplashFloat 2.4s ease-in-out infinite;
         }
         #oxSplashScreen h1 {
-            font-size: 2.1rem;
-            font-weight: 800;
-            color: #ffffff;
-            letter-spacing: 0.5px;
+            font-family: var(--font-display);
+            font-size: 2.6rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
             text-align: center;
             margin: 0;
             padding: 0;
+            background: var(--gold-gradient);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: var(--gold);
+        }
+        #oxSplashScreen h2 {
+            font-family: var(--font-display);
+            font-size: 1.1rem;
+            font-weight: 700;
+            letter-spacing: 0.38em;
+            text-align: center;
+            margin: 4px 0 0 0;
+            color: var(--text-dim);
         }
         #oxSplashScreen .tagline {
-            font-size: 1rem;
-            color: #94a3b8;
-            letter-spacing: 0.4px;
+            font-size: 0.68rem;
+            color: #A8997A;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
             text-align: center;
-            margin-top: 6px;
+            margin-top: 16px;
+            font-weight: 600;
+        }
+        #oxSplashScreen .splash-rule {
+            height: 2px;
+            width: 64px;
+            background: var(--gold-gradient);
+            border-radius: 2px;
+            margin-top: 18px;
         }
         #oxSplashScreen .tap-hint {
             position: absolute;
@@ -81,7 +124,7 @@
             left: 50%;
             transform: translateX(-50%);
             font-size: 0.72rem;
-            color: #64748b;
+            color: #857757;
             letter-spacing: 1.2px;
             animation: oxHintPulse 2s ease-in-out infinite;
             white-space: nowrap;
@@ -95,7 +138,7 @@
             50%      { opacity: 0.9; }
         }
 
-        /* ===== LANDING VIEW (matches shell) ===== */
+        /* ===== LANDING VIEW ===== */
         #landingView {
             display: flex;
             align-items: center;
@@ -103,156 +146,185 @@
             min-height: 100vh;
             height: 100dvh;
             padding: 24px;
+            background-image: radial-gradient(circle at 50% 20%, rgba(200,162,74,0.08), transparent 65%);
         }
         #landingView.hidden { display: none; }
+        
         .landing-box {
             background: var(--bg-card);
             border-radius: 20px;
-            padding: 40px 26px 32px;
+            padding: 46px 32px 36px;
             width: 100%;
-            max-width: 420px;
-            box-shadow: 0 24px 64px rgba(0,0,0,0.55);
+            max-width: 440px;
+            box-shadow: 0 24px 64px rgba(0,0,0,0.55), 0 0 0 1px rgba(200,162,74,0.18);
             border: 1px solid var(--border-soft);
+            border-top: 4px solid var(--gold);
             text-align: center;
+            animation: slideUp 0.5s ease-out;
         }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
         .landing-logo {
-            width: 72px;
-            height: 72px;
-            border-radius: 20px;
-            background: linear-gradient(135deg, #00CFCF, #0891b2);
+            width: 84px;
+            height: 84px;
+            border-radius: 22px;
+            background: var(--gold-gradient);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 36px;
+            font-size: 42px;
             margin: 0 auto 20px;
-            box-shadow: 0 10px 28px rgba(0,207,207,0.35);
+            box-shadow: 0 10px 28px rgba(200,162,74,0.42), inset 0 1px 0 rgba(255,255,255,0.3);
         }
+        
+        /* Big System Header */
         .landing-box h1 {
-            font-size: 1.55rem;
+            font-family: var(--font-display);
+            font-size: 2.1rem;
             font-weight: 700;
-            color: var(--indigo);
+            letter-spacing: 0.1em;
             text-align: center;
             margin-bottom: 6px;
+            background: var(--gold-gradient);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: var(--gold);
         }
-        .landing-box .landing-sub {
-            color: var(--text-dim);
-            font-size: 0.875rem;
+        
+        /* Brand Subheader */
+        .landing-box .landing-brand-sub {
+            font-family: var(--font-display);
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.35em;
             text-align: center;
-            margin-bottom: 28px;
+            margin-bottom: 16px;
+            color: var(--text-dim);
         }
-        .landing-btn {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-            width: 100%;
-            padding: 16px 18px;
-            background: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            color: var(--text);
-            cursor: pointer;
-            text-align: left;
-            transition: border-color 0.15s, background 0.15s, transform 0.1s;
-            margin-bottom: 12px;
-            font-family: inherit;
-            font-size: inherit;
+        
+        .landing-box .landing-rule {
+            height: 2px;
+            width: 56px;
+            background: var(--gold-gradient);
+            border-radius: 2px;
+            margin: 0 auto 16px;
         }
-        .landing-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
-        .landing-btn:active { transform: scale(0.99); }
-        .landing-btn-offline {
-            border-color: rgba(0,207,207,0.45);
-            background: linear-gradient(135deg, rgba(0,207,207,0.10), rgba(0,207,207,0.02));
+        
+        .landing-box .landing-sub {
+            color: var(--text-faint);
+            font-size: 0.82rem;
+            text-align: center;
+            margin-bottom: 32px;
+            letter-spacing: 0.04em;
         }
-        .landing-btn-offline:hover {
-            background: linear-gradient(135deg, rgba(0,207,207,0.18), rgba(0,207,207,0.04));
-        }
-        .landing-btn-icon {
-            font-size: 26px;
-            line-height: 1;
-            width: 48px;
-            height: 48px;
-            flex-shrink: 0;
+
+        /* Single Primary Button */
+        .landing-btn-primary {
             display: flex;
             align-items: center;
             justify-content: center;
-            background: var(--bg-hover);
-            border-radius: 12px;
-        }
-        .landing-btn-offline .landing-btn-icon { background: rgba(0,207,207,0.16); }
-        .landing-btn-text { flex: 1; min-width: 0; }
-        .landing-btn-title {
-            display: block;
-            font-size: 1rem;
+            gap: 12px;
+            width: 100%;
+            padding: 16px 20px;
+            background: var(--gold-gradient);
+            border: none;
+            border-radius: 14px;
+            color: #1A1408;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 1.05rem;
             font-weight: 700;
-            color: var(--text);
-            margin-bottom: 2px;
+            letter-spacing: 0.02em;
+            box-shadow: 0 8px 24px rgba(200,162,74,0.32);
+            transition: filter 0.15s, transform 0.1s, box-shadow 0.15s;
         }
-        .landing-btn-desc {
-            display: block;
-            font-size: 0.72rem;
-            color: var(--text-dim);
-            line-height: 1.4;
+        .landing-btn-primary:hover {
+            filter: brightness(1.06);
+            box-shadow: 0 10px 28px rgba(200,162,74,0.48);
         }
-        .landing-hint {
+        .landing-btn-primary:active { transform: scale(0.98); }
+        .landing-btn-primary .icon {
+            font-size: 22px;
+            line-height: 1;
+        }
+
+        .landing-footer {
             color: var(--text-faint);
-            font-size: 0.72rem;
+            font-size: 0.66rem;
             text-align: center;
-            margin-top: 18px;
-            line-height: 1.5;
+            margin-top: 32px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border-soft);
+            letter-spacing: 0.06em;
+            line-height: 1.6;
         }
+        .landing-footer a {
+            color: var(--gold);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .landing-footer a:hover { color: var(--gold-light); }
     </style>
 </head>
 <body>
-    <!-- SPLASH SCREEN — mimics native APK splash -->
+    <!-- SPLASH SCREEN -->
     <div id="oxSplashScreen">
-        <img class="ox-splash-img" src="/static/icons/splash.png" alt="OX Smart POS" onerror="this.style.display='none'">
-        <h1>OX Smart POS</h1>
-        <div class="tagline">Inventory Management</div>
+        <div class="splash-logo-badge">✨</div>
+        <h1>OX SMART POS</h1>
+        <h2>AMESS COSMETICS</h2>
+        <div class="tagline">Beauty Inventory &amp; POS System</div>
+        <div class="splash-rule"></div>
         <div class="tap-hint">Tap anywhere to continue</div>
     </div>
 
     <!-- LANDING VIEW -->
     <div id="landingView" class="hidden">
         <div class="landing-box">
-            <div class="landing-logo">🧾</div>
-            <h1>OX Smart POS</h1>
-            <p class="landing-sub">Choose how to use the app</p>
-            <button class="landing-btn landing-btn-offline" onclick="goOffline()" type="button">
-                <span class="landing-btn-icon">📴</span>
-                <span class="landing-btn-text">
-                    <span class="landing-btn-title">Use App Offline</span>
-                    <span class="landing-btn-desc">Works without internet · sales sync later</span>
-                </span>
+            <div class="landing-logo">✨</div>
+            
+            <h1>OX SMART POS</h1>
+            <div class="landing-brand-sub">AMESS COSMETICS</div>
+            <div class="landing-rule"></div>
+            
+            <p class="landing-sub">Beauty Inventory &amp; POS System</p>
+
+            <button class="landing-btn-primary" onclick="enterSystem()" type="button">
+                <span class="icon">🚀</span>
+                Enter System
             </button>
-            <button class="landing-btn" onclick="goOnline()" type="button">
-                <span class="landing-btn-icon">🌐</span>
-                <span class="landing-btn-text">
-                    <span class="landing-btn-title">Use Full Internet-Based App</span>
-                    <span class="landing-btn-desc">Full web app in your browser · needs internet</span>
-                </span>
-            </button>
-            <div class="landing-hint">Tip: offline mode keeps working when internet drops.</div>
+
+            <div class="landing-footer">
+                BEAUTY · SKINCARE · COSMETICS<br>
+                Developed by <a href="#">HUMMINGBIRD DIGITAL SOLUTIONS</a>
+            </div>
         </div>
     </div>
+
     <script>
+        // BUMPED VERSION TO 115 TO FORCE CACHE CLEAR
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js?v=112').catch(function(){});
+            navigator.serviceWorker.register('/sw.js?v=115').catch(function(){});
         }
-        function goOffline() {
-            window.location.href = '/offline/?autologin=1';
-        }
-        function goOnline() {
+
+        function enterSystem() {
+            // Carry over the web_session if it exists in the URL
             var p = new URLSearchParams(window.location.search);
             var ws = p.get('web_session');
             var qs = ws ? '?web_session=' + encodeURIComponent(ws) : '';
             window.location.href = '/login' + qs;
         }
+
         // Splash stays until user taps/clicks/presses a key, then fades to landing
         (function splashSequence() {
             var splash = document.getElementById('oxSplashScreen');
             var landing = document.getElementById('landingView');
             if (!splash || !landing) return;
             var dismissed = false;
+            
             function dismiss() {
                 if (dismissed) return;
                 dismissed = true;

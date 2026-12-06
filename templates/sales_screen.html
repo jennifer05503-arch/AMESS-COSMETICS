@@ -2,1357 +2,1213 @@
 
 {% block content %}
 {% set CURRENCY = settings.currency_symbol if settings else '₵' %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("sales.offline_banner_scr") }}
-</div>
-
-<!-- ✅ NEW: Gentle Loading Products Prompt -->
-<div id="loadingProductsPrompt" class="mb-4 bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg flex items-center gap-3">
-    <div class="flex-shrink-0">
-        <div class="spinner-border" role="status">
-            <span class="sr-only">Loading...</span>
-        </div>
-    </div>
-    <div class="flex-1">
-        <div class="font-semibold">{{ t("sales.loading_scr") }}</div>
-        <div class="text-xs text-blue-600 mt-0.5" id="loadingProductsMessage">
-            Fetching products and batches from server
-        </div>
-    </div>
-    <div class="text-xs text-blue-500 font-mono" id="loadingProductsElapsed">0.0s</div>
-</div>
-
-<!-- ✅ NEW: Success Prompt (hidden by default) -->
-<div id="loadingSuccessPrompt" class="mb-4 bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded-lg hidden">
-    <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-            <i class="fas fa-check-circle text-green-600 text-xl"></i>
-            <div>
-                <div class="font-semibold" id="loadingSuccessTitle">{{ t("sales.loaded_scr") }}</div>
-                <div class="text-xs text-green-600 mt-0.5" id="loadingSuccessDetail"></div>
-            </div>
-        </div>
-        <button onclick="hideSuccessPrompt()" class="text-green-600 hover:text-green-800 text-xl leading-none">&times;</button>
-    </div>
-</div>
-
-<!-- No screens banner -->
-<div id="noProductsBanner" class="mb-4 bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded hidden">
-    <strong>{{ t("sales.no_products_scr") }}</strong><br>
-    Please ensure your inventory imports are correctly categorised as <strong>Screens</strong> (not Accessories).
-    <br><br>
-    <a href="/inventory/import" class="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded inline-block">
-        📥 Go to Import Page
-    </a>
-    <button onclick="refreshProducts()" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded ml-2">
-        🔄 Refresh
-    </button>
-</div>
-
-<!-- Two-column layout -->
-<div class="flex flex-wrap -mx-4">
-    <!-- LEFT PANEL: Products & Form -->
-    <div class="w-full lg:w-1/2 px-4 mb-6">
-        <div class="bg-white rounded-xl shadow-md p-4">
-            <div class="flex items-center gap-2 mb-2">
-                <h2 class="text-xl font-bold text-indigo-600">{{ t("sales.title_scr") }}</h2>
-                <span class="bg-purple-100 text-purple-800 text-xs font-semibold px-2.5 py-0.5 rounded">{{ t("sales.badge.scr") }}</span>
-                <span id="productCountBadge" class="bg-indigo-100 text-indigo-800 text-xs font-semibold px-2.5 py-0.5 rounded hidden"></span>
-            </div>
-            
-            <input type="text" id="searchProduct" placeholder="{{ t("sales.search.ph_scr") }}" 
-                   class="w-full border border-gray-300 rounded-lg px-3 py-2 mb-3">
-            
-            <div id="productList" class="max-h-80 overflow-y-auto border rounded-lg p-2 mb-4"></div>
-            
-            <div id="selectedProductInfo" class="text-gray-600 text-sm mb-2">{{ t("sales.no_scr_selected") }}</div>
-            
-            <div class="grid grid-cols-2 gap-3 mb-3">
-                <input type="number" id="quantity" placeholder="{{ t("sales.qty") }}" class="border rounded-lg px-3 py-2">
-                <input type="number" step="0.01" id="discount" placeholder="{{ t("sales.discount") }}" class="border rounded-lg px-3 py-2">
-            </div>
-            
-            <div class="mb-3">
-                <label class="block text-sm font-medium text-gray-700">{{ t("sales.sale_date") }}</label>
-                <input type="date" id="saleDate" class="border rounded-lg px-3 py-2 w-full">
-            </div>
-            <div class="mb-3">
-                <label class="block text-sm font-medium text-gray-700">{{ t("sales.sale_time") }}</label>
-                <input type="text" id="saleTime" placeholder="e.g. 2:30 PM or 14:30" 
-                       class="border rounded-lg px-3 py-2 w-full">
-            </div>
-            
-            <button id="addToCartBtn" class="w-full bg-teal-500 hover:bg-teal-600 text-white py-2 rounded-lg">
-                {{ t("sales.add_to_cart") }}
-            </button>
-        </div>
-    </div>
-    
-    <!-- RIGHT PANEL: Cart & Receipt -->
-    <div class="w-full lg:w-1/2 px-4">
-        <div class="bg-white rounded-xl shadow-md p-4">
-            <h2 class="text-xl font-bold text-indigo-600 mb-3">{{ t("sales.cart") }}</h2>
-            <div id="cartItems" class="max-h-96 overflow-y-auto border rounded-lg p-2 mb-4 space-y-3"></div>
-            <div class="mb-3 text-right">
-                <span class="text-lg font-bold">{{ t("sales.grand_total") }} </span>
-                <span id="grandTotal" class="text-2xl font-bold text-green-600">{{ CURRENCY }}0.00</span>
-            </div>
-            <button id="completeSaleBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg mb-3">
-                {{ t("sales.complete_sale") }}
-            </button>
-            <button id="printReceiptBtn" class="w-full bg-gray-600 hover:bg-gray-700 text-white py-2 rounded-lg mb-3" disabled>
-                {{ t("sales.print_receipt") }}
-            </button>
-            <div id="receiptPreview" class="border rounded-lg p-3 bg-gray-50 font-mono text-sm max-h-60 overflow-y-auto"></div>
-        </div>
-    </div>
-</div>
-
-<!-- Batch Selection Modal -->
-<div id="batchModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-11/12 max-w-4xl max-h-[90vh] overflow-y-auto">
-        <div class="sticky top-0 bg-white p-4 border-b">
-            <div class="flex justify-between items-center">
-                <h3 class="text-xl font-bold" id="batchModalTitle">{{ t("sales.select_batches") }}</h3>
-                <button onclick="closeBatchModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-            </div>
-            <div class="flex items-center justify-between text-xs mt-2 flex-wrap gap-2">
-                <label class="flex items-center gap-2 cursor-pointer select-none">
-                    <input type="checkbox" id="individualBatchToggle" onchange="toggleIndividualBatchMode(this.checked)" class="w-4 h-4">
-                    <span>Show individual batches (skip FIFO)</span>
-                </label>
-                <span id="modeHint" class="text-gray-500 italic">FIFO applies automatically</span>
-            </div>
-        </div>
-        <div id="batchList" class="p-4 space-y-3"></div>
-        <div class="sticky bottom-0 bg-white p-4 border-t flex justify-between">
-            <div>
-                <button onclick="selectAllBatches()" class="bg-blue-500 text-white px-3 py-1 rounded mr-2">{{ t("sales.select_all") }}</button>
-                <button onclick="deselectAllBatches()" class="bg-orange-500 text-white px-3 py-1 rounded">{{ t("sales.deselect_all") }}</button>
-            </div>
-            <div>
-                <span id="assignedQty" class="mr-4 text-sm font-bold">Assigned: 0</span>
-                <span id="remainingQty" class="mr-4 text-sm font-bold">Remaining: 0</span>
-                <button onclick="confirmBatchSelection()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">{{ t("sales.confirm") }}</button>
-                <button onclick="closeBatchModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded ml-2">Cancel</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Payment Modal -->
-<div id="paymentModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-96 p-6">
-        <h3 class="text-xl font-bold mb-4">{{ t("sales.select_payment") }}</h3>
-        <div class="space-y-3">
-            <button onclick="selectPayment('cash', event)" class="payment-option w-full text-left px-4 py-3 border rounded-lg hover:bg-gray-50 transition">
-                <span class="font-bold text-green-600">{{ t("sales.cash") }}</span>
-                <span class="text-sm text-gray-500 block">{{ t("sales.cash_desc") }}</span>
-            </button>
-            <button onclick="selectPayment('momo', event)" class="payment-option w-full text-left px-4 py-3 border rounded-lg hover:bg-gray-50 transition">
-                <span class="font-bold text-blue-600">{{ t("sales.momo") }}</span>
-                <span class="text-sm text-gray-500 block">{{ t("sales.momo_desc") }}</span>
-            </button>
-            <button onclick="showChequeInput(event)" class="payment-option w-full text-left px-4 py-3 border rounded-lg hover:bg-gray-50 transition">
-                <span class="font-bold text-purple-600">{{ t("sales.cheque") }}</span>
-                <span class="text-sm text-gray-500 block">{{ t("sales.cheque_desc") }}</span>
-            </button>
-        </div>
-        <div id="chequeInputContainer" class="hidden mt-4">
-            <label class="block text-sm font-medium text-gray-700">{{ t("sales.cheque_number") }}</label>
-            <input type="text" id="chequeNumber" placeholder="Enter cheque number" class="w-full border rounded-lg px-3 py-2 mt-1">
-        </div>
-        <div class="flex justify-end gap-3 mt-6">
-            <button id="cancelPaymentBtn" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded">Cancel</button>
-            <button id="confirmPaymentBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">{{ t("sales.confirm_sale") }}</button>
-        </div>
-    </div>
-</div>
 
 <style>
-    .stock-breakdown {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
-        gap: 0.25rem;
-    }
-    .stock-item {
-        padding: 0.125rem 0.25rem;
-        border-radius: 0.25rem;
-        text-align: center;
-        font-size: 0.65rem;
-    }
-    .stock-total { background: #f3f4f6; }
-    .stock-sold { background: #dbeafe; }
-    .stock-claimed { background: #fee2e2; }
-    .stock-good { background: #d1fae5; }
-    .batch-faulty { border-left: 3px solid #ef4444; background: #fef2f2; }
-    .batch-good { border-left: 3px solid #22c55e; background: #f0fdf4; }
-    .batch-warning { border-left: 3px solid #f59e0b; background: #fffbeb; }
+/* ============================================================
+   AMESS COSMETICS — Sales page (shared by both pages)
+   Scoped under .sl. Uses the theme variables from style.css,
+   so light and dark mode both follow the theme.
+   ============================================================ */
+.sl { max-width: 1400px; margin: 0 auto; }
+.sl .hidden { display: none !important; }
 
-    /* ✅ Loading spinner animation */
-    .spinner-border {
-        display: inline-block;
-        width: 1.25rem;
-        height: 1.25rem;
-        vertical-align: text-bottom;
-        border: 0.2em solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        animation: spinner-border 0.75s linear infinite;
-        color: #2563eb;
-    }
-    @keyframes spinner-border {
-        to { transform: rotate(360deg); }
-    }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-        border: 0;
-    }
+/* ---------- Header ---------- */
+.sl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.sl-eyebrow { font-size: 0.68rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold-deep); font-weight: 600; }
+body.dark-theme .sl-eyebrow { color: var(--gold-light); }
+.sl-title { font-family: var(--font-display) !important; font-size: 2.1rem; font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; margin-top: 2px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sl-rule { height: 2px; width: 64px; background: var(--gold-gradient); border-radius: 2px; margin-top: 8px; }
+
+.sl-offline { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid #E8B4B4; background: #FBE0E0; color: #8F2A2A; font-size: 0.88rem; }
+body.dark-theme .sl-offline { background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5; }
+
+/* ---------- Status strips (loading / loaded / empty) ---------- */
+.sl-strip { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; margin-bottom: 14px; border: 1px solid var(--border-color); border-left: 4px solid var(--gold); background: var(--bg-card); font-size: 0.86rem; }
+.sl-strip--ok { border-left-color: var(--success); }
+.sl-strip--warn { border-left-color: var(--warning); flex-direction: column; align-items: flex-start; }
+.sl-strip__main { flex: 1; min-width: 0; }
+.sl-strip__title { font-weight: 700; }
+.sl-strip__sub { font-size: 0.74rem; color: var(--text-light); margin-top: 2px; }
+.sl-strip__time { font-family: ui-monospace, Consolas, monospace; font-size: 0.74rem; color: var(--text-light); }
+.sl-spinner { width: 20px; height: 20px; border: 3px solid var(--border-color); border-top-color: var(--gold); border-radius: 50%; animation: slSpin .8s linear infinite; flex-shrink: 0; }
+@keyframes slSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sl-spinner { animation-duration: 3s; } }
+
+/* ---------- Layout & panels ---------- */
+.sl-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1023px) { .sl-layout { grid-template-columns: minmax(0, 1fr); } }
+.sl-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 1px 3px var(--shadow-color); padding: 18px 20px; }
+.sl-panel--accent { border-top: 3px solid var(--gold); }
+.sl-panel__title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.sl-panel__title h2 { font-size: 1.3rem; margin: 0; }
+.sl-label { display: block; font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-light); margin-bottom: 5px; }
+.sl-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.sl-field { margin-bottom: 12px; }
+.sl-sub { font-size: 0.74rem; color: var(--text-light); line-height: 1.5; }
+
+/* ---------- Buttons ---------- */
+.sl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border: 1px solid transparent; border-radius: 10px; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: filter .15s, box-shadow .15s, background .15s, transform .1s; line-height: 1.2; }
+.sl-btn:active { transform: scale(0.97); }
+.sl-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sl-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.sl-btn--block { width: 100%; }
+.sl-btn--sm { padding: 6px 11px; font-size: 0.78rem; }
+.sl-btn--gold { background: var(--gold-gradient); color: var(--text-on-gold); }
+.sl-btn--gold:hover:not(:disabled) { filter: brightness(1.07); box-shadow: 0 4px 12px rgba(200,162,74,.4); }
+.sl-btn--dark { background: #16120B; color: var(--gold-light); border-color: rgba(200,162,74,.35); }
+.sl-btn--dark:hover:not(:disabled) { background: #2A2315; }
+body.dark-theme .sl-btn--dark { background: #2A2216; }
+.sl-btn--soft { background: var(--hover-bg); color: var(--text-secondary); border-color: var(--border-color); }
+.sl-btn--soft:hover:not(:disabled) { background: var(--gold-soft); color: var(--text-primary); }
+.sl-btn--success { background: var(--success); color: #fff; }
+.sl-btn--success:hover:not(:disabled) { background: #2F8056; }
+.sl-link { background: none; border: 0; color: var(--text-light); cursor: pointer; font-size: 0.78rem; font-weight: 600; padding: 4px 8px; border-radius: 8px; }
+.sl-link:hover { color: var(--danger); background: var(--hover-bg); }
+
+/* ---------- Chips ---------- */
+.sl-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+.sl-chip--gold  { background: #F6EBCB; color: #7A5F1F; border-color: #E9D69A; }
+.sl-chip--green { background: #DDF2E5; color: #1F6B45; border-color: #B7E0C7; }
+.sl-chip--red   { background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA; }
+.sl-chip--plum  { background: #EFE3F3; color: #6B3A7D; border-color: #DBC3E4; }
+.sl-chip--blue  { background: #E1EBF8; color: #2B5C99; border-color: #BFD3EE; }
+body.dark-theme .sl-chip--gold  { background: #3A2F14; color: #E6C878; border-color: #5A4820; }
+body.dark-theme .sl-chip--green { background: #123A28; color: #7FD3A5; border-color: #1F5A3E; }
+body.dark-theme .sl-chip--red   { background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A; }
+body.dark-theme .sl-chip--plum  { background: #35223F; color: #D9B3E8; border-color: #4F3360; }
+body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-color: #264A78; }
+.sl .v-good { color: var(--success) !important; }
+.sl .v-bad  { color: var(--danger) !important; }
+.sl .v-blue { color: var(--info) !important; }
+
+/* ---------- Product list ---------- */
+.sl-list { max-height: 22rem; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin: 12px 0 14px; padding-right: 2px; }
+.sl-prod { display: block; width: 100%; text-align: left; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: background .15s, box-shadow .15s; }
+.sl-prod:hover { background: var(--gold-soft); }
+.sl-prod:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sl-prod.is-selected { box-shadow: 0 0 0 2px var(--gold); background: var(--gold-soft); }
+.sl-prod.is-faulty { border-left-color: var(--danger); }
+.sl-prod.is-out { border-left-color: var(--text-light); opacity: .75; }
+.sl-prod__top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sl-prod__name { font-weight: 700; font-size: 0.95rem; min-width: 0; }
+.sl-prod__name small { font-weight: 500; color: var(--text-light); }
+.sl-prod__meta { margin-top: 3px; font-size: 0.74rem; color: var(--text-light); display: flex; gap: 4px 12px; flex-wrap: wrap; }
+.sl-empty { text-align: center; padding: 28px 12px; color: var(--text-light); font-size: 0.88rem; }
+
+.sl-selected { background: var(--hover-bg); border: 1px dashed var(--border-color); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.86rem; color: var(--text-secondary); }
+.sl-selected.is-set { border-style: solid; border-color: rgba(200,162,74,.55); }
+.sl-selected__name { font-weight: 700; font-size: 1rem; color: var(--text-primary); }
+.sl-selected__row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sl-selected__warn { margin-top: 8px; font-size: 0.76rem; color: var(--danger); }
+
+/* ---------- Cart ---------- */
+.sl-cartlist { max-height: 24rem; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.sl-item { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-color); border-left: 4px solid var(--gold); border-radius: 12px; background: var(--bg-card); }
+.sl-item--faulty { border-left-color: var(--danger); }
+.sl-item__main { flex: 1; min-width: 0; }
+.sl-item__name { font-weight: 700; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sl-item__meta { font-size: 0.8rem; color: var(--text-secondary); margin-top: 2px; }
+.sl-item__batches { font-size: 0.74rem; color: var(--text-light); margin-top: 6px; line-height: 1.5; }
+.sl-item__side { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sl-item__price { font-weight: 700; font-size: 1.05rem; }
+
+.sl-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; background: #16120B; border: 1px solid rgba(200,162,74,.4); border-top: 2px solid var(--gold); border-radius: 14px; padding: 14px 18px; margin-bottom: 14px; }
+.sl-total__label { font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; color: #A8997A; font-weight: 600; }
+.sl-total__value { font-family: var(--font-display); font-size: 2.2rem; font-weight: 700; color: var(--gold-light); line-height: 1; }
+.sl-actions { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.sl-receipt { border: 1px dashed var(--border-color); border-radius: 12px; padding: 12px 14px; background: var(--hover-bg); font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; max-height: 15rem; overflow-y: auto; color: var(--text-primary); }
+.sl-receipt:empty { display: none; }
+.sl-receipt pre { white-space: pre-wrap; margin: 0; font-family: inherit; }
+.sl-notice { font-family: var(--app-font-family); font-size: 0.84rem; line-height: 1.5; }
+
+/* ---------- Modals ---------- */
+.sl-modal { position: fixed; inset: 0; background: rgba(10,8,4,.62); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 900; }
+.sl-modal__box { background: var(--bg-card); color: var(--text-primary); border-radius: 18px; border-top: 4px solid var(--gold); width: 100%; max-width: 440px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+.sl-modal__box--lg { max-width: 920px; height: 90vh; }
+.sl-modal__head { flex-shrink: 0; padding: 14px 18px; border-bottom: 1px solid var(--border-color); display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sl-modal__head h3 { font-size: 1.1rem; margin: 0; font-family: var(--font-display); letter-spacing: .02em; line-height: 1.35; }
+.sl-modal__x { background: none; border: 0; font-size: 1.6rem; line-height: 1; color: var(--text-light); cursor: pointer; padding: 0 6px; border-radius: 8px; }
+.sl-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.sl-modal__bar { flex-shrink: 0; padding: 10px 18px; border-bottom: 1px solid var(--border-color); background: var(--hover-bg); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; }
+.sl-modal__bar label { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; margin: 0; }
+.sl-modal__bar input { accent-color: var(--gold); width: 16px; height: 16px; }
+.sl-modal__body { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; }
+.sl-modal__foot { flex-shrink: 0; padding: 12px 18px; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sl-foot__stats { display: flex; gap: 16px; font-size: 0.86rem; font-weight: 700; }
+
+/* batch table */
+.sl-table { min-width: 660px; }
+.sl-row { display: grid; grid-template-columns: 34px minmax(130px, 1.6fr) repeat(5, minmax(48px, .6fr)) 84px; gap: 8px; align-items: center; padding: 9px 10px; border-bottom: 1px solid var(--border-color); border-left: 3px solid var(--success); font-size: 0.86rem; }
+.sl-row--faulty { border-left-color: var(--danger); background: rgba(214,69,69,.06); }
+.sl-row--head { border-left-color: transparent; background: var(--hover-bg); font-size: 0.66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-light); border-radius: 8px 8px 0 0; }
+.sl-row.is-picked { background: var(--gold-soft); }
+.sl-row input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; accent-color: var(--gold); }
+.sl-row input[type=number] { width: 100%; padding: 5px 6px; text-align: center; font-size: 0.86rem; }
+.sl-tier { font-weight: 700; }
+.sl-batchinfo { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 0.82rem; background: var(--hover-bg); border: 1px solid var(--border-color); line-height: 1.6; }
+.sl-batchinfo--warn { background: rgba(217,162,27,.12); border-color: rgba(217,162,27,.4); }
+
+/* payment tiles */
+.sl-pays { display: flex; flex-direction: column; gap: 10px; }
+.sl-pay { display: block; width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-card); color: var(--text-primary); cursor: pointer; transition: background .15s, border-color .15s; }
+.sl-pay:hover { background: var(--hover-bg); }
+.sl-pay:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sl-pay.is-selected { border-color: var(--gold); background: var(--gold-soft); box-shadow: 0 0 0 2px var(--gold); }
+.sl-pay b { display: block; font-size: 0.95rem; }
+.sl-pay span { font-size: 0.78rem; color: var(--text-light); }
+
+/* ---------- Toast ---------- */
+#slToasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 950; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+.sl-toast { background: #16120B; color: #EFE6D0; border: 1px solid rgba(200,162,74,.45); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 14px; font-size: 0.86rem; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: slIn .25s ease; pointer-events: auto; white-space: pre-line; }
+.sl-toast--ok { border-left-color: var(--success); }
+.sl-toast--warn { border-left-color: var(--warning); }
+.sl-toast--err { border-left-color: var(--danger); }
+@keyframes slIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 640px) {
+    .sl-title { font-size: 1.6rem; }
+    .sl-panel { padding: 14px; }
+    .sl-total__value { font-size: 1.8rem; }
+    .sl-modal { padding: 8px; }
+}
 </style>
 
+<div id="salesPage" class="sl" data-mode="screen" data-currency="{{ CURRENCY }}">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="sl-offline hidden">{{ t("sales.offline_banner_scr") }}</div>
+
+    <!-- Header -->
+    <header class="sl-head">
+        <div>
+            <div class="sl-eyebrow">Point of sale</div>
+            <h1 class="sl-title">{{ t("sales.title_scr") }} <span class="sl-chip sl-chip--plum" style="font-family:var(--app-font-family); letter-spacing:0;">{{ t("sales.badge.scr") }}</span> <span id="productCountBadge" class="sl-chip sl-chip--blue hidden" style="font-family:var(--app-font-family); letter-spacing:0;"></span></h1>
+            <div class="sl-rule"></div>
+        </div>
+        <button type="button" class="sl-btn sl-btn--soft sl-btn--sm" data-act="refresh-products">🔄 Refresh products</button>
+    </header>
+
+    <!-- Loading / loaded / empty -->
+    <div id="loadingProductsPrompt" class="sl-strip">
+        <div class="sl-spinner" role="status" aria-label="Loading"></div>
+        <div class="sl-strip__main">
+            <div class="sl-strip__title">{{ t("sales.loading_scr") }}</div>
+            <div class="sl-strip__sub" id="loadingProductsMessage">Fetching products and batches from server</div>
+        </div>
+        <div class="sl-strip__time" id="loadingProductsElapsed">0.0s</div>
+    </div>
+
+    <div id="loadingSuccessPrompt" class="sl-strip sl-strip--ok hidden">
+        <div class="sl-strip__main">
+            <div class="sl-strip__title" id="loadingSuccessTitle">{{ t("sales.loaded_scr") }}</div>
+            <div class="sl-strip__sub" id="loadingSuccessDetail"></div>
+        </div>
+        <button type="button" class="sl-modal__x" data-act="dismiss-success" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <div id="noProductsBanner" class="sl-strip sl-strip--warn hidden">
+        <div>
+            <div class="sl-strip__title">{{ t("sales.no_products_scr") }}</div>
+            <div class="sl-strip__sub">Make sure your inventory imports are categorised as <b>Screens (not Accessories)</b>.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/inventory/import" class="sl-btn sl-btn--gold sl-btn--sm" style="text-decoration:none;">📥 Go to import page</a>
+            <button type="button" class="sl-btn sl-btn--soft sl-btn--sm" data-act="refresh-products">🔄 Refresh</button>
+        </div>
+    </div>
+
+    <div class="sl-layout">
+
+        <!-- LEFT: products and sale form -->
+        <section class="sl-panel sl-panel--accent">
+            <input type="text" id="searchProduct" placeholder="{{ t("sales.search.ph_scr") }}" autocomplete="off" aria-label="Search products">
+
+            <div id="productList" class="sl-list" role="list"></div>
+
+            <div id="selectedProductInfo" class="sl-selected">{{ t("sales.no_scr_selected") }}</div>
+
+            <div class="sl-grid2">
+                <div>
+                    <label class="sl-label" for="quantity">{{ t("sales.qty") }}</label>
+                    <input type="number" id="quantity" min="1" inputmode="numeric" placeholder="{{ t("sales.qty") }}">
+                </div>
+                <div>
+                    <label class="sl-label" for="discount">{{ t("sales.discount") }} ({{ CURRENCY }})</label>
+                    <input type="number" step="0.01" id="discount" inputmode="decimal" placeholder="{{ t("sales.discount") }}">
+                </div>
+            </div>
+            <div class="sl-grid2">
+                <div>
+                    <label class="sl-label" for="saleDate">{{ t("sales.sale_date") }}</label>
+                    <input type="date" id="saleDate">
+                </div>
+                <div>
+                    <label class="sl-label" for="saleTime">{{ t("sales.sale_time") }}</label>
+                    <input type="text" id="saleTime" placeholder="e.g. 2:30 PM or 14:30" autocomplete="off">
+                </div>
+            </div>
+
+            <button type="button" id="addToCartBtn" class="sl-btn sl-btn--gold sl-btn--block" data-act="add-to-cart">{{ t("sales.add_to_cart") }}</button>
+        </section>
+
+        <!-- RIGHT: cart and receipt -->
+        <aside class="sl-panel">
+            <div class="sl-panel__title"><h2>{{ t("sales.cart") }}</h2></div>
+            <div id="cartItems" class="sl-cartlist"></div>
+
+            <div class="sl-total">
+                <span class="sl-total__label">{{ t("sales.grand_total") }}</span>
+                <span id="grandTotal" class="sl-total__value">{{ CURRENCY }}0.00</span>
+            </div>
+
+            <div class="sl-actions">
+                <button type="button" id="completeSaleBtn" class="sl-btn sl-btn--gold sl-btn--block" data-act="complete-sale">{{ t("sales.complete_sale") }}</button>
+                <button type="button" id="printReceiptBtn" class="sl-btn sl-btn--dark sl-btn--block" data-act="print-receipt" disabled>{{ t("sales.print_receipt") }}</button>
+            </div>
+            <div id="receiptPreview" class="sl-receipt"></div>
+        </aside>
+    </div>
+
+    <!-- Batch selection modal -->
+    <div id="batchModal" class="sl-modal hidden">
+        <div class="sl-modal__box sl-modal__box--lg">
+            <div class="sl-modal__head">
+                <h3 id="batchModalTitle">{{ t("sales.select_batches") }}</h3>
+                <button type="button" class="sl-modal__x" data-act="close-batch" aria-label="Close">&times;</button>
+            </div>
+            <div class="sl-modal__bar">
+                <label for="individualBatchToggle">
+                    <input type="checkbox" id="individualBatchToggle">
+                    <span>Show individual batches (skip FIFO)</span>
+                </label>
+                <span id="modeHint" class="sl-sub" style="font-style:italic;">FIFO applies automatically</span>
+            </div>
+            <div id="batchList" class="sl-modal__body"></div>
+            <div class="sl-modal__foot">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="sl-btn sl-btn--dark sl-btn--sm" data-act="select-all">{{ t("sales.select_all") }}</button>
+                    <button type="button" class="sl-btn sl-btn--soft sl-btn--sm" data-act="deselect-all">{{ t("sales.deselect_all") }}</button>
+                </div>
+                <div class="sl-foot__stats">
+                    <span id="assignedQty">Assigned: 0</span>
+                    <span id="remainingQty">Remaining: 0</span>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="sl-btn sl-btn--gold" data-act="confirm-batch">{{ t("sales.confirm") }}</button>
+                    <button type="button" class="sl-btn sl-btn--soft" data-act="close-batch">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment modal -->
+    <div id="paymentModal" class="sl-modal hidden">
+        <div class="sl-modal__box">
+            <div class="sl-modal__head"><h3>{{ t("sales.select_payment") }}</h3></div>
+            <div class="sl-modal__body">
+                <div class="sl-pays" role="radiogroup" aria-label="Payment method">
+                    <button type="button" class="sl-pay" data-act="pay" data-method="cash" role="radio" aria-checked="false">
+                        <b class="v-good">{{ t("sales.cash") }}</b><span>{{ t("sales.cash_desc") }}</span>
+                    </button>
+                    <button type="button" class="sl-pay" data-act="pay" data-method="momo" role="radio" aria-checked="false">
+                        <b class="v-blue">{{ t("sales.momo") }}</b><span>{{ t("sales.momo_desc") }}</span>
+                    </button>
+                    <button type="button" class="sl-pay" data-act="pay" data-method="cheque" role="radio" aria-checked="false">
+                        <b style="color:#8B4FA3;">{{ t("sales.cheque") }}</b><span>{{ t("sales.cheque_desc") }}</span>
+                    </button>
+                </div>
+                <div id="chequeInputContainer" class="hidden" style="margin-top:14px;">
+                    <label class="sl-label" for="chequeNumber">{{ t("sales.cheque_number") }}</label>
+                    <input type="text" id="chequeNumber" placeholder="Enter cheque number" autocomplete="off">
+                </div>
+            </div>
+            <div class="sl-modal__foot" style="justify-content:flex-end;">
+                <button type="button" id="cancelPaymentBtn" class="sl-btn sl-btn--soft" data-act="cancel-payment">Cancel</button>
+                <button type="button" id="confirmPaymentBtn" class="sl-btn sl-btn--gold" data-act="confirm-payment">{{ t("sales.confirm_sale") }}</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="slToasts" aria-live="polite"></div>
+</div>
+
 <script>
-    // ---------- Sales JS (Screens only – excludes Accessories) ----------
-    let products = [];
-    let currentProduct = null;
-    let cart = [];
-    let lastSale = null;
-    let currentBatches = [];
-    let currentProductForBatch = null;
-    let neededQty = 0;
-    let batchSelection = [];
+/* ============================================================
+   AMESS COSMETICS — Sales page logic (shared by both pages)
+   No Jinja in this block. Currency and page type come from
+   data-* attributes on #salesPage; translations come from the
+   window.t() helper in base.html.
+   ============================================================ */
+(function () {
+    'use strict';
 
-    // SALES_GROUPED_V1
-    let individualBatchMode = false;
-    let groupSelection = [];
+    var $ = function (id) { return document.getElementById(id); };
+    var PAGE = $('salesPage');
+    if (!PAGE) return;
 
-    let selectedPaymentMethod = null;
-    let selectedChequeNumber = null;
-    let pendingSaleCallback = null;
+    var IS_SCREEN = PAGE.getAttribute('data-mode') === 'screen';
+    var CURRENCY  = PAGE.getAttribute('data-currency') || '₵';
+    var API_URL   = IS_SCREEN ? '/api/sales/products?category=Screen' : '/api/sales/products?exclude_category=Screen';
+    var NOUN      = IS_SCREEN ? 'screens' : 'accessories';
+    var CACHE_KEY = IS_SCREEN ? 'sales_products_cache_screens' : 'sales_products_cache_accessories';
 
-    function safeToFixed(v, d = 2) {
-        const n = parseFloat(v);
-        return isNaN(n) ? '0.00' : n.toFixed(d);
+    function getDb() { return (typeof db !== 'undefined' && db) ? db : null; }
+    function L(key, fb) {
+        var v = (typeof window.t === 'function') ? window.t(key) : key;
+        return (v && v !== key) ? v : fb;
     }
-    function formatMoney(amount) {
-        return "{{ CURRENCY }}" + safeToFixed(amount);
+
+    // ---------- helpers ----------
+    function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function money(v) { return CURRENCY + num(v).toFixed(2); }
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function esc(str) {
+        if (str === null || str === undefined || str === '') return '';
+        return String(str).replace(/[&<>"']/g, function (m) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+        });
+    }
+    function toast(msg, type) {
+        var box = $('slToasts');
+        if (!box) { alert(msg); return; }
+        var el = document.createElement('div');
+        el.className = 'sl-toast' + (type === 'ok' ? ' sl-toast--ok' : type === 'warn' ? ' sl-toast--warn' : type === 'err' ? ' sl-toast--err' : '');
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(function () {
+            el.style.transition = 'opacity .3s';
+            el.style.opacity = '0';
+            setTimeout(function () { el.remove(); }, 320);
+        }, type === 'err' ? 7000 : 4000);
     }
 
-    // =============================================================
-    //  ✅ NEW: Loading prompt helpers
-    // =============================================================
-    let loadingTimerInterval = null;
-    let loadingStartTime = null;
+    // ---------- state ----------
+    var products = [];
+    var currentKey = null;          // "name|brand" of the selected product
+    var currentProduct = null;
+    var cart = [];
+    var lastSale = null;
+    var isLoading = false, reloadQueued = false;
+    var isSubmitting = false;
 
-    function showLoadingPrompt(message = 'Fetching products and batches from server') {
-        const prompt = document.getElementById('loadingProductsPrompt');
-        const msgEl = document.getElementById('loadingProductsMessage');
-        const elapsedEl = document.getElementById('loadingProductsElapsed');
-        const successPrompt = document.getElementById('loadingSuccessPrompt');
-        
-        if (!prompt) return;
-        
-        // Hide success prompt if visible
-        if (successPrompt) successPrompt.classList.add('hidden');
-        
+    // batch modal
+    var currentBatches = [];
+    var productForBatch = null;
+    var neededQty = 0;
+    var individualMode = false;
+    var groupSel = [];
+    var batchSel = [];
+
+    // payment
+    var selectedPayment = null;
+    var pendingSale = null;
+
+    var NOSEL_DEFAULT = $('selectedProductInfo').innerHTML;
+    var LOADED_DEFAULT = $('loadingSuccessTitle').textContent;
+
+    // ============================================================
+    // LOADING PROMPTS
+    // ============================================================
+    var loadingTimer = null, loadingStart = null, successTimer = null;
+
+    function showLoadingPrompt(message) {
+        var prompt = $('loadingProductsPrompt');
+        $('loadingSuccessPrompt').classList.add('hidden');
         prompt.classList.remove('hidden');
-        if (msgEl) msgEl.textContent = message;
-        
-        loadingStartTime = Date.now();
-        if (elapsedEl) elapsedEl.textContent = '0.0s';
-        
-        // Update elapsed time every 100ms
-        if (loadingTimerInterval) clearInterval(loadingTimerInterval);
-        loadingTimerInterval = setInterval(() => {
-            if (loadingStartTime && elapsedEl) {
-                const elapsed = (Date.now() - loadingStartTime) / 1000;
-                elapsedEl.textContent = elapsed.toFixed(1) + 's';
-            }
+        $('loadingProductsMessage').textContent = message || 'Fetching products and batches from server';
+        loadingStart = Date.now();
+        $('loadingProductsElapsed').textContent = '0.0s';
+        if (loadingTimer) clearInterval(loadingTimer);
+        loadingTimer = setInterval(function () {
+            $('loadingProductsElapsed').textContent = ((Date.now() - loadingStart) / 1000).toFixed(1) + 's';
         }, 100);
     }
-
-    function updateLoadingMessage(message) {
-        const msgEl = document.getElementById('loadingProductsMessage');
-        if (msgEl) msgEl.textContent = message;
-    }
-
+    function updateLoadingMessage(m) { $('loadingProductsMessage').textContent = m; }
     function hideLoadingPrompt() {
-        const prompt = document.getElementById('loadingProductsPrompt');
-        if (prompt) prompt.classList.add('hidden');
-        if (loadingTimerInterval) {
-            clearInterval(loadingTimerInterval);
-            loadingTimerInterval = null;
-        }
+        $('loadingProductsPrompt').classList.add('hidden');
+        if (loadingTimer) { clearInterval(loadingTimer); loadingTimer = null; }
     }
-
     function showSuccessPrompt(title, detail) {
-        const successPrompt = document.getElementById('loadingSuccessPrompt');
-        const titleEl = document.getElementById('loadingSuccessTitle');
-        const detailEl = document.getElementById('loadingSuccessDetail');
-        if (!successPrompt) return;
-        
-        // Hide loading prompt
         hideLoadingPrompt();
-        
-        if (titleEl) titleEl.textContent = title;
-        if (detailEl) detailEl.textContent = detail;
-        successPrompt.classList.remove('hidden');
-        
-        // Auto-hide after 4 seconds
-        setTimeout(() => {
-            successPrompt.classList.add('hidden');
-        }, 4000);
+        $('loadingSuccessTitle').textContent = title;
+        $('loadingSuccessDetail').textContent = detail;
+        $('loadingSuccessPrompt').classList.remove('hidden');
+        if (successTimer) clearTimeout(successTimer);
+        successTimer = setTimeout(function () { $('loadingSuccessPrompt').classList.add('hidden'); }, 4000);
     }
 
-    function hideSuccessPrompt() {
-        const successPrompt = document.getElementById('loadingSuccessPrompt');
-        if (successPrompt) successPrompt.classList.add('hidden');
-    }
+    function updateOfflineBanner() { $('offlineBanner').classList.toggle('hidden', navigator.onLine); }
 
-    // ---------- Offline banner ----------
-    function updateOfflineBanner() {
-        const banner = document.getElementById('offlineBanner');
-        if (!navigator.onLine) {
-            banner.classList.remove('hidden');
-        } else {
-            banner.classList.add('hidden');
-        }
-    }
-    window.addEventListener('online', updateOfflineBanner);
-    window.addEventListener('offline', updateOfflineBanner);
-
-    // ---------- Clear Offline Data (with Dexie) ----------
-    function clearOfflineData() {
-        const keys = [
-            'pending_sales',
-            'offline_sales', 
-            'sales_products_cache_screens',
-            'sales_license_cache',
-        ];
-        keys.forEach(key => {
-            try {
-                localStorage.removeItem(key);
-                console.log('🗑️ Cleared:', key);
-            } catch(e) {}
+    // ============================================================
+    // STOCK HELPERS
+    // ============================================================
+    function stockStats(p) {
+        var good = 0, total = 0, claimed = 0, faultyIds = [], hasFaulty = false, batches = p.batches || [];
+        batches.forEach(function (b) {
+            var c = b.claimed_quantity || 0, r = b.remaining_quantity || 0;
+            total += r; good += r - c;
+            if (c > 0 || b.is_faulty) { hasFaulty = true; claimed += c; faultyIds.push(b.batch_id || b.id); }
         });
-        // Remove any leftover batch caches (legacy)
-        const allKeys = Object.keys(localStorage);
-        allKeys.forEach(key => {
-            if (key.startsWith('batches_')) {
-                localStorage.removeItem(key);
-                console.log('🗑️ Cleared batch cache:', key);
-            }
-        });
-        // Clear Dexie products/batches
-        if (db) {
-            db.products.clear();
-            db.batches.clear();
-            console.log('🗑️ Dexie products & batches cleared');
-        }
-        document.getElementById('receiptPreview').innerHTML = '';
-        document.getElementById('printReceiptBtn').disabled = true;
-        alert('✅ Offline data cleared. Please refresh the page.');
-        location.reload();
-    }
-    window.clearOfflineData = clearOfflineData;
-
-    // =============================================================
-    //  API-FIRST PRODUCT LOADING (Screens)
-    //  ✅ With loading prompt, elapsed timer, and product count
-    // =============================================================
-    async function loadProducts() {
-        updateOfflineBanner();
-        const noProductsBanner = document.getElementById('noProductsBanner');
-        noProductsBanner.classList.add('hidden');
-
-        if (!db) {
-            console.warn('Dexie not available');
-            return;
-        }
-
-        // ✅ Show loading prompt
-        showLoadingPrompt('Connecting to server...');
-
-        let prods = [];
-        let apiSuccess = false;
-        let sourceLabel = '';
-        let batchCount = 0;
-
-        // 1. Try API first (if online)
-        if (navigator.onLine) {
-            try {
-                updateLoadingMessage('Fetching screens from server...');
-                const res = await fetch('/api/sales/products?category=Screen');
-                if (res.ok) {
-                    updateLoadingMessage('Parsing product data...');
-                    const apiProds = await res.json();
-                    if (apiProds.length > 0) {
-                        // Store in Dexie
-                        updateLoadingMessage(`Caching ${apiProds.length} products locally...`);
-                        await storeProductsInDexie(apiProds);
-                        // Build product list from API data directly
-                        prods = apiProds.map(p => ({
-                            ...p,
-                            stock: p.batches ? p.batches.reduce((s, b) => s + b.remaining_quantity, 0) : 0,
-                            batches: p.batches || []
-                        }));
-                        apiSuccess = true;
-                        sourceLabel = 'server';
-                        console.log('📦 Loaded screen products from API:', prods.length);
-                    }
-                }
-            } catch (e) {
-                console.warn('API failed, using Dexie fallback');
-                updateLoadingMessage('Server unavailable, loading cached data...');
-            }
-        } else {
-            updateLoadingMessage('Offline – loading cached screens...');
-        }
-
-        // 2. If API failed or offline, read from Dexie
-        if (!apiSuccess || !navigator.onLine) {
-            try {
-                updateLoadingMessage('Reading from local cache...');
-                const cached = await db.products.where('category').equals('Screen').toArray();
-                for (const p of cached) {
-                    const batches = await db.batches.where('product_id').equals(p.id).toArray();
-                    p.batches = batches;
-                    p.stock = batches.reduce((sum, b) => sum + (b.remaining_quantity || 0), 0);
-                }
-                prods = cached;
-                sourceLabel = 'cache';
-                console.log('📦 Loaded screen products from Dexie:', prods.length);
-            } catch (e) {
-                console.warn('Failed to read from Dexie:', e);
-            }
-        }
-
-        // 3. Render
-        updateLoadingMessage('Rendering product list...');
-
-        if (prods.length > 0) {
-            // Group products by name+brand (deduplicate)
-            const grouped = {};
-            prods.forEach(p => {
-                const key = `${p.name}|${p.brand}`;
-                if (!grouped[key]) {
-                    grouped[key] = {
-                        ...p,
-                        stock: 0,
-                        batches: []
-                    };
-                }
-                grouped[key].stock += p.stock || 0;
-                if (p.batches && p.batches.length > 0) {
-                    grouped[key].batches = grouped[key].batches.concat(p.batches);
-                }
-            });
-            products = Object.values(grouped);
-            renderProductList(products);
-
-            // ✅ Count unique products and total batches
-            const totalProducts = products.length;
-            const totalBatches = products.reduce((sum, p) => sum + (p.batches ? p.batches.length : 0), 0);
-            const totalStock = products.reduce((sum, p) => sum + (p.stock || 0), 0);
-
-            // Update product count badge in header
-            const badge = document.getElementById('productCountBadge');
-            if (badge) {
-                badge.textContent = `${totalProducts} products`;
-                badge.classList.remove('hidden');
-            }
-
-            // ✅ Show success prompt with details
-            const elapsed = ((Date.now() - loadingStartTime) / 1000).toFixed(1);
-            const sourceText = sourceLabel === 'server' 
-                ? 'from server' 
-                : sourceLabel === 'cache' 
-                    ? 'from offline cache' 
-                    : '';
-            const detailText = `${totalProducts} product${totalProducts !== 1 ? 's' : ''} · ${totalBatches} batch${totalBatches !== 1 ? 'es' : ''} · ${totalStock} units ${sourceText} in ${elapsed}s`;
-            showSuccessPrompt('✅ Screens loaded', detailText);
-        } else {
-            // No products found
-            hideLoadingPrompt();
-            document.getElementById('productList').innerHTML = '';
-            noProductsBanner.classList.remove('hidden');
-            if (!navigator.onLine) {
-                document.getElementById('productList').innerHTML = 
-                    '<div class="text-gray-500 p-2">No cached screens – connect to refresh</div>';
-            }
-            // Hide product count badge
-            const badge = document.getElementById('productCountBadge');
-            if (badge) badge.classList.add('hidden');
-            products = [];
-        }
+        return { good: Math.max(good, 0), total: total, claimed: claimed, hasFaulty: hasFaulty, faultyIds: faultyIds, batchCount: batches.length };
     }
 
-    // ---------- Store products in Dexie ----------
+    // Units already sitting in the cart are not available again for the next cart line.
+    function reservedMap() {
+        var m = {};
+        cart.forEach(function (it) { it.selectedBatches.forEach(function (s) { m[s.batch_id] = (m[s.batch_id] || 0) + s.qty; }); });
+        return m;
+    }
+    function availableBatches(product) {
+        var res = reservedMap();
+        return (product.batches || []).map(function (b) {
+            var id = b.batch_id || b.id;
+            return Object.assign({}, b, { batch_id: id, remaining_quantity: Math.max((b.remaining_quantity || 0) - (res[id] || 0), 0) });
+        }).filter(function (b) { return b.remaining_quantity > 0; });
+    }
+    function availableStock(product) {
+        return availableBatches(product).reduce(function (s, b) { return s + b.remaining_quantity; }, 0);
+    }
+
+    // ============================================================
+    // PRODUCT LOADING (API first, Dexie fallback)
+    // ============================================================
     async function storeProductsInDexie(apiProds) {
-        if (!db) return;
+        var d = getDb();
+        if (!d) return;
         try {
-            for (const p of apiProds) {
-                if (!p.product_id) {
-                    p.product_id = Date.now() + '_' + Math.random().toString(36).substr(2,6);
-                }
-                await db.products.put({
-                    id: p.product_id,
-                    name: p.name,
-                    brand: p.brand,
-                    category: 'Screen',
-                    cost_price: p.cost_price,
-                    selling_price: p.selling_price,
-                    stock: p.stock,
-                    discount: p.discount || 0
+            var prodRows = [], batchRows = [];
+            apiProds.forEach(function (p) {
+                if (!p.product_id) p.product_id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+                prodRows.push({
+                    id: p.product_id, name: p.name, brand: p.brand,
+                    category: IS_SCREEN ? 'Screen' : (p.category || ''),
+                    cost_price: p.cost_price, selling_price: p.selling_price,
+                    stock: p.stock, discount: p.discount || 0
                 });
-                if (p.batches && p.batches.length > 0) {
-                    for (const b of p.batches) {
-                        await db.batches.put({
-                            id: b.batch_id,
-                            product_id: p.product_id,
-                            quantity: b.batch_quantity || b.remaining_quantity,
-                            remaining_quantity: b.remaining_quantity,
-                            cost_price: b.cost_price,
-                            selling_price: b.selling_price,
-                            discount: b.discount || 0,
-                            claimed_quantity: b.claimed_quantity || 0,
-                            date: b.date,
-                            action: b.action || '',
-                            source: b.source || '',
-                            is_faulty: b.is_faulty || false
-                        });
-                    }
-                }
-            }
-            console.log('✅ Stored screen products in Dexie');
-        } catch (e) {
-            console.warn('Failed to store in Dexie:', e);
-        }
-    }
-
-    // ---------- Render product list ----------
-    function renderProductList(prods) {
-        const container = document.getElementById('productList');
-        if (!prods.length) {
-            container.innerHTML = '<div class="text-gray-400 p-2">No screens available</div>';
-            return;
-        }
-        container.innerHTML = '';
-        prods.forEach(p => {
-            const btn = document.createElement('button');
-            btn.className = 'w-full text-left px-3 py-2 hover:bg-gray-100 rounded-lg border-b';
-            
-            let hasFaulty = false;
-            let faultyCount = 0;
-            let goodStock = 0;
-            let totalStock = 0;
-            
-            if (p.batches && p.batches.length > 0) {
-                p.batches.forEach(batch => {
-                    const claimed = batch.claimed_quantity || 0;
-                    const remaining = batch.remaining_quantity || 0;
-                    totalStock += remaining;
-                    if (claimed > 0 || batch.is_faulty) {
-                        hasFaulty = true;
-                        faultyCount += claimed;
-                    }
-                    goodStock += remaining - claimed;
+                (p.batches || []).forEach(function (b) {
+                    batchRows.push({
+                        id: b.batch_id, product_id: p.product_id,
+                        quantity: b.batch_quantity || b.remaining_quantity, remaining_quantity: b.remaining_quantity,
+                        cost_price: b.cost_price, selling_price: b.selling_price, discount: b.discount || 0,
+                        claimed_quantity: b.claimed_quantity || 0, date: b.date,
+                        action: b.action || '', source: b.source || '', is_faulty: b.is_faulty || false
+                    });
                 });
-            }
-            
-            const batchCount = p.batches ? p.batches.length : 0;
-            const batchLabel = batchCount > 0 ? ` (${batchCount} batches)` : '';
-            const faultyLabel = hasFaulty ? ` ⚠️ ${faultyCount} claimed` : '';
-            const goodLabel = goodStock > 0 ? ` ✅ ${goodStock} good` : '';
-            
-            btn.innerHTML = `
-                <div class="flex justify-between items-center">
-                    <span>${p.name} (${p.brand})</span>
-                    <span class="text-xs ${hasFaulty ? 'text-red-500' : 'text-green-500'}">
-                        ${hasFaulty ? '⚠️' : '✅'} ${goodStock}/${totalStock}
-                    </span>
-                </div>
-                <div class="text-xs text-gray-400">Stock: ${p.stock}${batchLabel}${faultyLabel}${goodLabel}</div>
-            `;
-            btn.title = hasFaulty ? `⚠️ ${faultyCount} units claimed as faulty for this product` : `Click to select ${p.name}`;
-            btn.onclick = () => selectProduct(p);
-            
-            if (hasFaulty) {
-                btn.style.borderLeft = '3px solid #ef4444';
-            }
-            
-            container.appendChild(btn);
-        });
-    }
-
-    function refreshProducts() {
-        loadProducts();
-    }
-    window.refreshProducts = refreshProducts;
-
-    // ---------- Select product ----------
-    function selectProduct(product) {
-        currentProduct = product;
-        const batchCount = product.batches ? product.batches.length : 0;
-        
-        let hasFaulty = false;
-        let faultyCount = 0;
-        let faultyBatches = [];
-        let goodStock = 0;
-        let totalStock = 0;
-        
-        if (product.batches && product.batches.length > 0) {
-            product.batches.forEach(batch => {
-                const claimed = batch.claimed_quantity || 0;
-                const remaining = batch.remaining_quantity || 0;
-                totalStock += remaining;
-                if (claimed > 0 || batch.is_faulty) {
-                    hasFaulty = true;
-                    faultyCount += claimed;
-                    const batchId = batch.batch_id || batch.id;
-                    faultyBatches.push(batchId);
-                }
-                goodStock += remaining - claimed;
             });
-        }
-        
-        let statusHtml = `<strong>Selected:</strong> ${product.name} (${product.brand}) - ${formatMoney(product.selling_price)} - Stock: ${product.stock} (${batchCount} batches)`;
-        statusHtml += `<br><span class="text-xs">📦 ${goodStock} good units available</span>`;
-        if (hasFaulty) {
-            statusHtml += `<br><span class="text-red-500 text-xs">⚠️ ${faultyCount} units claimed as faulty in batches: #${faultyBatches.join(', #')}</span>`;
-        }
-        document.getElementById('selectedProductInfo').innerHTML = statusHtml;
-        document.getElementById('quantity').value = '';
-        document.getElementById('discount').value = '';
+            await d.products.bulkPut(prodRows);
+            if (batchRows.length) await d.batches.bulkPut(batchRows);
+        } catch (e) { console.warn('Failed to store in Dexie:', e); }
     }
 
-    // ---------- Search ----------
-    document.getElementById('searchProduct').addEventListener('input', function(e) {
-        const keyword = e.target.value.toLowerCase();
-        const filtered = products.filter(p => 
-            p.name.toLowerCase().includes(keyword) || 
-            p.brand.toLowerCase().includes(keyword)
-        );
-        renderProductList(filtered);
-    });
+    async function readProductsFromDexie() {
+        var d = getDb();
+        if (!d) return [];
+        var cached = IS_SCREEN
+            ? await d.products.where('category').equals('Screen').toArray()
+            : (await d.products.toArray()).filter(function (p) { return p.category !== 'Screen'; });
+        for (var i = 0; i < cached.length; i++) {
+            var p = cached[i];
+            var rows = await d.batches.where('product_id').equals(p.id).toArray();
+            p.batches = rows.map(function (b) { return Object.assign({ batch_id: b.id }, b); });
+            p.stock = p.batches.reduce(function (s, b) { return s + (b.remaining_quantity || 0); }, 0);
+        }
+        return cached;
+    }
 
-    // ========== BATCH SELECTOR – NO FALLBACK, FIXED BATCH ID ==========
-    // SALES_GROUPED_V1
-    async function openBatchSelector(product, qty) {
-        currentProductForBatch = product;
+    async function loadProducts() {
+        if (isLoading) { reloadQueued = true; return; }
+        isLoading = true;
+        updateOfflineBanner();
+        $('noProductsBanner').classList.add('hidden');
+        showLoadingPrompt('Connecting to server…');
+
+        var prods = [], source = '';
+        try {
+            if (navigator.onLine) {
+                try {
+                    updateLoadingMessage('Fetching ' + NOUN + ' from server…');
+                    var res = await fetch(API_URL);
+                    if (res.ok) {
+                        updateLoadingMessage('Parsing product data…');
+                        var api = await res.json();
+                        if (Array.isArray(api)) {
+                            updateLoadingMessage('Caching ' + api.length + ' products locally…');
+                            await storeProductsInDexie(api);
+                            prods = api.map(function (p) {
+                                return Object.assign({}, p, {
+                                    stock: p.batches ? p.batches.reduce(function (s, b) { return s + b.remaining_quantity; }, 0) : 0,
+                                    batches: p.batches || []
+                                });
+                            });
+                            source = 'server';
+                        }
+                    }
+                } catch (e) {
+                    console.warn('API failed, using Dexie fallback');
+                    updateLoadingMessage('Server unavailable, loading cached data…');
+                }
+            } else {
+                updateLoadingMessage('Offline: loading cached ' + NOUN + '…');
+            }
+
+            if (!source) {
+                try {
+                    updateLoadingMessage('Reading from local cache…');
+                    prods = await readProductsFromDexie();
+                    source = 'cache';
+                } catch (e) { console.warn('Failed to read from Dexie:', e); }
+            }
+
+            updateLoadingMessage('Rendering product list…');
+            var badge = $('productCountBadge');
+
+            if (prods.length > 0) {
+                // one row per name + brand
+                var grouped = {};
+                prods.forEach(function (p) {
+                    var key = p.name + '|' + p.brand;
+                    if (!grouped[key]) grouped[key] = Object.assign({}, p, { stock: 0, batches: [] });
+                    grouped[key].stock += p.stock || 0;
+                    if (p.batches && p.batches.length) grouped[key].batches = grouped[key].batches.concat(p.batches);
+                });
+                products = Object.keys(grouped).map(function (k) { return grouped[k]; });
+
+                // keep the selection, refreshed with the new stock
+                currentProduct = null;
+                if (currentKey) {
+                    currentProduct = products.filter(function (p) { return (p.name + '|' + p.brand) === currentKey; })[0] || null;
+                    if (!currentProduct) currentKey = null;
+                }
+                renderProductList();
+                renderSelected();
+
+                var tp = products.length;
+                var tb = products.reduce(function (s, p) { return s + p.batches.length; }, 0);
+                var ts = products.reduce(function (s, p) { return s + (p.stock || 0); }, 0);
+                badge.textContent = tp + ' products';
+                badge.classList.remove('hidden');
+                var elapsed = ((Date.now() - loadingStart) / 1000).toFixed(1);
+                showSuccessPrompt(LOADED_DEFAULT,
+                    tp + ' product' + (tp !== 1 ? 's' : '') + ' · ' + tb + ' batch' + (tb !== 1 ? 'es' : '') + ' · ' + ts + ' units ' +
+                    (source === 'server' ? 'from server' : 'from offline cache') + ' in ' + elapsed + 's');
+            } else {
+                products = [];
+                currentProduct = null; currentKey = null;
+                hideLoadingPrompt();
+                $('productList').innerHTML = !navigator.onLine
+                    ? '<div class="sl-empty">No cached ' + esc(NOUN) + '. Connect to refresh.</div>'
+                    : '';
+                renderSelected();
+                $('noProductsBanner').classList.remove('hidden');
+                badge.classList.add('hidden');
+            }
+        } catch (e) {
+            console.error('loadProducts failed:', e);
+            hideLoadingPrompt();
+            toast('Could not load products. Check your connection and refresh.', 'err');
+        }
+        isLoading = false;
+        if (reloadQueued) { reloadQueued = false; loadProducts(); }
+    }
+
+    // ============================================================
+    // PRODUCT LIST + SELECTION
+    // ============================================================
+    function renderProductList() {
+        var kw = ($('searchProduct').value || '').trim().toLowerCase();
+        var box = $('productList');
+        if (!products.length) { box.innerHTML = '<div class="sl-empty">No ' + esc(NOUN) + ' available</div>'; return; }
+        var html = '', shown = 0;
+        products.forEach(function (p, i) {
+            if (kw && String(p.name || '').toLowerCase().indexOf(kw) === -1 && String(p.brand || '').toLowerCase().indexOf(kw) === -1) return;
+            shown++;
+            var s = stockStats(p);
+            var cls = (s.hasFaulty ? ' is-faulty' : '') + (s.total <= 0 ? ' is-out' : '') + ((p.name + '|' + p.brand) === currentKey ? ' is-selected' : '');
+            html += '<button type="button" class="sl-prod' + cls + '" data-act="select-product" data-idx="' + i + '" title="' +
+                    esc(s.hasFaulty ? s.claimed + ' units claimed as faulty for this product' : 'Select ' + p.name) + '">' +
+                '<div class="sl-prod__top">' +
+                    '<span class="sl-prod__name">' + esc(p.name) + ' <small>(' + esc(p.brand) + ')</small></span>' +
+                    '<span class="sl-chip ' + (s.hasFaulty ? 'sl-chip--red' : 'sl-chip--green') + '">' + (s.hasFaulty ? '⚠️' : '✅') + ' ' + s.good + '/' + s.total + '</span>' +
+                '</div>' +
+                '<div class="sl-prod__meta"><span>' + money(p.selling_price) + '</span><span>Stock: ' + (p.stock || 0) + '</span>' +
+                    (s.batchCount ? '<span>' + s.batchCount + ' batch' + (s.batchCount !== 1 ? 'es' : '') + '</span>' : '') +
+                    (s.hasFaulty ? '<span class="v-bad">⚠️ ' + s.claimed + ' claimed</span>' : '') + '</div>' +
+            '</button>';
+        });
+        box.innerHTML = shown ? html : '<div class="sl-empty">No match for “' + esc($('searchProduct').value.trim()) + '”</div>';
+    }
+
+    function renderSelected() {
+        var box = $('selectedProductInfo');
+        if (!currentProduct) { box.classList.remove('is-set'); box.innerHTML = NOSEL_DEFAULT; return; }
+        var p = currentProduct, s = stockStats(p);
+        box.classList.add('is-set');
+        box.innerHTML =
+            '<div class="sl-selected__name">' + esc(p.name) + ' <span style="font-weight:500; color:var(--text-light);">(' + esc(p.brand) + ')</span></div>' +
+            '<div class="sl-selected__row">' +
+                '<span class="sl-chip sl-chip--gold">' + money(p.selling_price) + '</span>' +
+                '<span class="sl-chip sl-chip--blue">Stock ' + (p.stock || 0) + '</span>' +
+                '<span class="sl-chip sl-chip--green">📦 ' + s.good + ' good</span>' +
+                (s.batchCount ? '<span class="sl-chip sl-chip--plum">' + s.batchCount + ' batch' + (s.batchCount !== 1 ? 'es' : '') + '</span>' : '') +
+            '</div>' +
+            (s.hasFaulty ? '<div class="sl-selected__warn">⚠️ ' + s.claimed + ' units claimed as faulty in batches: #' + esc(s.faultyIds.join(', #')) + '</div>' : '');
+    }
+
+    function selectProduct(idx) {
+        var p = products[idx];
+        if (!p) return;
+        currentProduct = p;
+        currentKey = p.name + '|' + p.brand;
+        renderSelected();
+        renderProductList();
+        $('quantity').value = '';
+        $('discount').value = '';
+        $('quantity').focus();
+    }
+
+    // ============================================================
+    // BATCH MODAL
+    // ============================================================
+    function setHint() {
+        $('modeHint').textContent = individualMode ? 'Pick specific batches, no FIFO' : 'FIFO applies automatically';
+    }
+
+    function openBatchSelector(product, qty) {
+        var avail = availableBatches(product);
+        if (!(product.batches || []).length) { toast('No stock batches available for "' + product.name + '".', 'warn'); return false; }
+        if (!avail.length) { toast('No available stock for ' + product.name + '. Units already in the cart count as taken.', 'warn'); return false; }
+        if (typeof window.groupBatchesByPrice !== 'function') { toast('Grouping helper failed to load. Please refresh the page.', 'err'); return false; }
+        productForBatch = product;
         neededQty = qty;
-        var batches = [];
-        if (product.batches && product.batches.length > 0) {
-            batches = product.batches;
-        } else if (typeof db !== 'undefined' && db) {
-            try {
-                var cachedBatches = await db.batches.where('product_id').equals(product.id).toArray();
-                if (cachedBatches && cachedBatches.length > 0) batches = cachedBatches;
-            } catch (e) { console.warn('Dexie read failed:', e); }
-        }
-        if (batches.length === 0) {
-            alert('No stock batches available for "' + product.name + '".');
-            return false;
-        }
-        var filtered = batches.filter(function (b) { return (b.remaining_quantity || 0) > 0; });
-        if (filtered.length === 0) {
-            alert('No available stock for ' + product.name + '.');
-            return false;
-        }
-        if (typeof window.groupBatchesByPrice !== 'function') {
-            alert('Grouping helper failed to load. Please refresh.');
-            return false;
-        }
-        currentBatches = filtered;
-        individualBatchMode = false;
-        var t = document.getElementById('individualBatchToggle');
-        if (t) t.checked = false;
-        var h = document.getElementById('modeHint');
-        if (h) h.textContent = 'FIFO applies automatically';
+        currentBatches = avail;
+        individualMode = false;
+        $('individualBatchToggle').checked = false;
+        setHint();
         renderBatchModal();
-        document.getElementById('batchModal').classList.remove('hidden');
+        $('batchModal').classList.remove('hidden');
         return true;
     }
 
-    window.toggleIndividualBatchMode = function (enabled) {
-        individualBatchMode = !!enabled;
-        var h = document.getElementById('modeHint');
-        if (h) h.textContent = individualBatchMode ? 'Pick specific batches - no FIFO' : 'FIFO applies automatically';
-        if (currentProductForBatch && neededQty > 0) renderBatchModal();
-    };
+    function closeBatchModal() {
+        $('batchModal').classList.add('hidden');
+        productForBatch = null;
+        neededQty = 0;
+        groupSel = []; batchSel = [];
+        individualMode = false;
+        $('individualBatchToggle').checked = false;
+        setHint();
+    }
+
+    function selArray() { return individualMode ? batchSel : groupSel; }
 
     function renderBatchModal() {
-        var container = document.getElementById('batchList');
-        container.innerHTML = '';
-        groupSelection = [];
-        batchSelection = [];
-        if (individualBatchMode) renderIndividualBatches(currentBatches);
-        else renderGroupedTiers(currentBatches);
-        var a = document.getElementById('assignedQty'); if (a) a.innerText = 'Assigned: 0';
-        var r = document.getElementById('remainingQty');
-        if (r) { r.innerText = 'Remaining: ' + neededQty; r.classList.remove('text-red-600', 'text-green-600'); }
+        groupSel = []; batchSel = [];
+        if (individualMode) renderIndividual(currentBatches); else renderTiers(currentBatches);
+        updateBatchTotals();
     }
 
-    function renderGroupedTiers(batches) {
+    function rowHtml(i, cls, name, stock, sold, claimed, good, extra, maxQty) {
+        return '<div class="sl-row ' + cls + '" data-i="' + i + '">' +
+            '<input type="checkbox" class="sl-pick" data-i="' + i + '" aria-label="Select row">' +
+            name +
+            '<span>' + stock + '</span>' +
+            '<span class="v-blue">' + sold + '</span>' +
+            '<span class="' + (claimed > 0 ? 'v-bad' : '') + '" style="' + (claimed > 0 ? 'font-weight:700;' : 'color:var(--text-light);') + '">' + claimed + '</span>' +
+            '<span class="' + (good > 0 ? 'v-good' : 'v-bad') + '" style="font-weight:700;">' + Math.max(good, 0) + '</span>' +
+            extra +
+            '<input type="number" class="sl-qty" data-i="' + i + '" value="0" min="0" max="' + Math.max(maxQty, 0) + '" disabled aria-label="Quantity to sell">' +
+        '</div>';
+    }
+    function headHtml(second, seventh) {
+        return '<div class="sl-row sl-row--head"><div>Select</div><div>' + second + '</div><div>Stock</div><div>Sold</div><div>Claimed</div><div>Good</div><div>' + seventh + '</div><div>Qty to sell</div></div>';
+    }
+    function infoHtml(faultyCount, totalAvail, totalGood, noteText, faultyLabel) {
+        return '<div class="sl-batchinfo' + (faultyCount > 0 ? ' sl-batchinfo--warn' : '') + '">' +
+            (faultyCount > 0 ? '⚠️ ' + faultyCount + ' ' + faultyLabel + ' contain claimed items. ' : '') +
+            '<b>' + totalAvail + '</b> units available (' + totalGood + ' good, ' + (totalAvail - totalGood) + ' claimed)' +
+            (neededQty > totalAvail ? ' <span class="v-bad">Need ' + neededQty + ', only ' + totalAvail + ' available.</span>' : '') +
+            '<div class="sl-sub">' + noteText + '</div></div>';
+    }
+    function bindRows(arr, container) {
+        arr.forEach(function (sel, i) {
+            sel.cb = container.querySelector('.sl-pick[data-i="' + i + '"]');
+            sel.qi = container.querySelector('.sl-qty[data-i="' + i + '"]');
+            sel.row = container.querySelector('.sl-row[data-i="' + i + '"]');
+        });
+    }
+
+    function renderTiers(batches) {
         var groups = window.groupBatchesByPrice(batches);
-        var container = document.getElementById('batchList');
-        var header = document.createElement('div');
-        header.className = 'grid grid-cols-8 gap-2 bg-gray-100 p-2 font-bold sticky top-0 border-b-2 border-gray-300 text-xs';
-        header.innerHTML = '<div>Select</div><div>Price Tier</div><div>Stock</div><div>Sold</div><div>Claimed</div><div>Good</div><div>Batches</div><div>Qty to Sell</div>';
-        container.appendChild(header);
-        var totalAvail = 0, totalGood = 0;
-        groups.forEach(function (group) {
-            var rem = group.totals.remaining, clm = group.totals.claimed, sld = group.totals.sold, gd = group.totals.good;
-            var isFaulty = clm > 0 || group.batches.some(function (b) { return b.is_faulty || (b.claimed_quantity || 0) > 0; });
+        var container = $('batchList');
+        var html = headHtml('Price tier', 'Batches'), totalAvail = 0, totalGood = 0;
+        groups.forEach(function (g, i) {
+            var rem = g.totals.remaining, clm = g.totals.claimed, sld = g.totals.sold, gd = g.totals.good;
+            var faulty = clm > 0 || g.batches.some(function (b) { return b.is_faulty || (b.claimed_quantity || 0) > 0; });
             totalAvail += rem; totalGood += gd;
-            var row = document.createElement('div');
-            row.className = 'grid grid-cols-8 gap-2 items-center border-b py-2 hover:bg-gray-50 ' + (isFaulty ? 'batch-faulty' : 'batch-good');
-            var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'w-5 h-5 cursor-pointer';
-            var tier = document.createElement('span'); tier.className = 'text-sm font-semibold';
-            tier.innerHTML = formatMoney(group.cost_price) + ' -> ' + formatMoney(group.selling_price);
-            var stk = document.createElement('span'); stk.innerText = rem; stk.className = 'font-medium';
-            var sldS = document.createElement('span'); sldS.innerText = sld; sldS.className = 'text-blue-600';
-            var clmS = document.createElement('span'); clmS.innerText = clm; clmS.className = clm > 0 ? 'text-red-600 font-bold' : 'text-gray-400';
-            var gdS = document.createElement('span'); gdS.innerText = Math.max(gd, 0); gdS.className = gd > 0 ? 'text-green-600 font-bold' : 'text-red-400';
-            var btS = document.createElement('span'); btS.innerText = String(group.batches.length); btS.className = 'text-xs text-gray-500 text-center';
-            var qi = document.createElement('input'); qi.type = 'number'; qi.className = 'border rounded px-1 py-1 w-16 text-center text-sm';
-            qi.value = '0'; qi.min = 0; qi.max = Math.max(gd, 0); qi.disabled = true;
-            row.appendChild(cb); row.appendChild(tier); row.appendChild(stk); row.appendChild(sldS);
-            row.appendChild(clmS); row.appendChild(gdS); row.appendChild(btS); row.appendChild(qi);
-            container.appendChild(row);
-            groupSelection.push({ group: group, checkbox: cb, qtyInput: qi, goodStock: Math.max(gd, 0), hasFaulty: isFaulty });
-            cb.addEventListener('change', function () {
-                qi.disabled = !cb.checked;
-                if (cb.checked && qi.value === '0') qi.value = '1';
-                else if (!cb.checked) qi.value = '0';
-                updateBatchTotals();
-            });
-            qi.addEventListener('input', updateBatchTotals);
-            qi.addEventListener('blur', function () {
-                var v = parseInt(this.value) || 0;
-                var mx = parseInt(this.max) || 0;
-                if (v > mx) { this.value = mx; v = mx; } else if (v < 0) this.value = 0;
-                updateBatchTotals();
-            });
+            html += rowHtml(i, faulty ? 'sl-row--faulty' : '',
+                '<span class="sl-tier">' + money(g.cost_price) + ' → ' + money(g.selling_price) + '</span>',
+                rem, sld, clm, gd, '<span class="sl-sub" style="text-align:center;">' + g.batches.length + '</span>', gd);
+            groupSel.push({ group: g, goodStock: Math.max(gd, 0), hasFaulty: faulty });
         });
-        var faultyCount = groupSelection.filter(function (g) { return g.hasFaulty; }).length;
-        var info = document.createElement('div');
-        info.className = 'grid grid-cols-8 gap-2 ' + (faultyCount > 0 ? 'bg-orange-50' : 'bg-blue-50') + ' p-2 mt-2 rounded';
-        info.innerHTML = '<div class="col-span-8 text-sm ' + (faultyCount > 0 ? 'text-orange-700' : 'text-blue-700') + '">'
-            + (faultyCount > 0 ? 'Warning: ' + faultyCount + ' tier(s) contain claimed items. ' : '')
-            + '<span class="font-bold">' + totalAvail + '</span> units available (' + totalGood + ' good, ' + (totalAvail - totalGood) + ' claimed)'
-            + (neededQty > totalAvail ? '<span class="text-red-600 ml-2">Need ' + neededQty + ' units, only ' + totalAvail + ' available</span>' : '')
-            + '<div class="text-xs text-gray-500 mt-1">Stock will be deducted FIFO (oldest first) within each selected tier.</div></div>';
-        container.appendChild(info);
-        document.getElementById('batchModalTitle').innerHTML = 'Select price tiers for <strong>' + currentProductForBatch.name + '</strong> (need ' + neededQty + ', ' + totalAvail + ' available, ' + totalGood + ' good)';
+        var fc = groupSel.filter(function (g) { return g.hasFaulty; }).length;
+        html = '<div class="sl-table">' + html + '</div>' +
+            infoHtml(fc, totalAvail, totalGood, 'Stock is deducted FIFO (oldest first) within each selected tier.', 'tier(s)');
+        container.innerHTML = html;
+        bindRows(groupSel, container);
+        $('batchModalTitle').innerHTML = 'Select price tiers for <b>' + esc(productForBatch.name) + '</b> (need ' + neededQty + ', ' + totalAvail + ' available, ' + totalGood + ' good)';
     }
 
-    function renderIndividualBatches(batches) {
-        var container = document.getElementById('batchList');
+    function renderIndividual(batches) {
         var ordered = batches.slice().sort(function (a, b) { return new Date(a.date || 0) - new Date(b.date || 0); });
-        var header = document.createElement('div');
-        header.className = 'grid grid-cols-8 gap-2 bg-gray-100 p-2 font-bold sticky top-0 border-b-2 border-gray-300 text-xs';
-        header.innerHTML = '<div>Select</div><div>Batch ID</div><div>Stock</div><div>Sold</div><div>Claimed</div><div>Good</div><div>Price</div><div>Qty to Sell</div>';
-        container.appendChild(header);
-        var totalAvail = 0, totalGood = 0, faultyCount = 0;
-        ordered.forEach(function (batch) {
-            var rem = batch.remaining_quantity || 0;
-            var clm = batch.claimed_quantity || 0;
-            var tq = batch.quantity || batch.batch_quantity || (rem + clm);
-            var sld = (typeof batch.sold_quantity === 'number') ? batch.sold_quantity : Math.max(tq - rem, 0);
+        var container = $('batchList');
+        var html = headHtml('Batch', 'Price'), totalAvail = 0, totalGood = 0, faultyCount = 0;
+        ordered.forEach(function (b, i) {
+            var rem = b.remaining_quantity || 0, clm = b.claimed_quantity || 0;
+            var tq = b.quantity || b.batch_quantity || (rem + clm);
+            var sld = (typeof b.sold_quantity === 'number') ? b.sold_quantity : Math.max(tq - rem, 0);
             var gd = rem - clm;
-            var isFaulty = batch.is_faulty || clm > 0;
+            var faulty = b.is_faulty || clm > 0;
             totalAvail += rem; totalGood += Math.max(gd, 0);
-            if (isFaulty) faultyCount++;
-            var row = document.createElement('div');
-            row.className = 'grid grid-cols-8 gap-2 items-center border-b py-2 hover:bg-gray-50 ' + (isFaulty ? 'batch-faulty' : 'batch-good');
-            var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'w-5 h-5 cursor-pointer';
-            var idS = document.createElement('span'); idS.innerText = '#' + (batch.batch_id || batch.id); idS.className = 'text-sm font-semibold text-indigo-700';
-            var stk = document.createElement('span'); stk.innerText = rem; stk.className = 'font-medium';
-            var sldS = document.createElement('span'); sldS.innerText = sld; sldS.className = 'text-blue-600';
-            var clmS = document.createElement('span'); clmS.innerText = clm; clmS.className = clm > 0 ? 'text-red-600 font-bold' : 'text-gray-400';
-            var gdS = document.createElement('span'); gdS.innerText = Math.max(gd, 0); gdS.className = gd > 0 ? 'text-green-600 font-bold' : 'text-red-400';
-            var prS = document.createElement('span'); prS.innerText = formatMoney(batch.selling_price || 0); prS.className = 'text-green-600 text-sm';
-            var qi = document.createElement('input'); qi.type = 'number'; qi.className = 'border rounded px-1 py-1 w-16 text-center text-sm';
-            qi.value = '0'; qi.min = 0; qi.max = Math.max(gd, 0); qi.disabled = true;
-            row.appendChild(cb); row.appendChild(idS); row.appendChild(stk); row.appendChild(sldS);
-            row.appendChild(clmS); row.appendChild(gdS); row.appendChild(prS); row.appendChild(qi);
-            container.appendChild(row);
-            batchSelection.push({ batch: batch, checkbox: cb, qtyInput: qi, batchId: batch.batch_id || batch.id, isFaulty: isFaulty, goodStock: Math.max(gd, 0) });
-            cb.addEventListener('change', function () {
-                qi.disabled = !cb.checked;
-                if (cb.checked && qi.value === '0') { qi.value = '1'; row.classList.add('selected'); }
-                else if (!cb.checked) { qi.value = '0'; row.classList.remove('selected'); }
-                updateBatchTotals();
-            });
-            qi.addEventListener('input', updateBatchTotals);
-            qi.addEventListener('blur', function () {
-                var v = parseInt(this.value) || 0;
-                var mx = parseInt(this.max) || 0;
-                if (v > mx) { this.value = mx; v = mx; } else if (v < 0) this.value = 0;
-                updateBatchTotals();
-            });
+            if (faulty) faultyCount++;
+            html += rowHtml(i, faulty ? 'sl-row--faulty' : '',
+                '<span class="sl-tier v-blue">#' + esc(b.batch_id || b.id) + '</span>',
+                rem, sld, clm, gd, '<span class="v-good" style="font-size:0.8rem;">' + money(b.selling_price || 0) + '</span>', gd);
+            batchSel.push({ batch: b, batchId: b.batch_id || b.id, goodStock: Math.max(gd, 0), isFaulty: faulty });
         });
-        var info = document.createElement('div');
-        info.className = 'grid grid-cols-8 gap-2 ' + (faultyCount > 0 ? 'bg-orange-50' : 'bg-blue-50') + ' p-2 mt-2 rounded';
-        info.innerHTML = '<div class="col-span-8 text-sm ' + (faultyCount > 0 ? 'text-orange-700' : 'text-blue-700') + '">'
-            + (faultyCount > 0 ? faultyCount + ' batch(es) contain claimed items. ' : '')
-            + '<span class="font-bold">' + totalAvail + '</span> units available (' + totalGood + ' good, ' + (totalAvail - totalGood) + ' claimed)'
-            + (neededQty > totalAvail ? '<span class="text-red-600 ml-2">Need ' + neededQty + ', only ' + totalAvail + '</span>' : '')
-            + '<div class="text-xs text-gray-500 mt-1">Manual mode: only the batches you tick will be deducted - no automatic FIFO.</div></div>';
-        container.appendChild(info);
-        document.getElementById('batchModalTitle').innerHTML = 'Select individual batches for <strong>' + currentProductForBatch.name + '</strong> (need ' + neededQty + ', ' + totalAvail + ' available, ' + totalGood + ' good)';
+        html = '<div class="sl-table">' + html + '</div>' +
+            infoHtml(faultyCount, totalAvail, totalGood, 'Manual mode: only the batches you tick are deducted. There is no automatic FIFO.', 'batch(es)');
+        container.innerHTML = html;
+        bindRows(batchSel, container);
+        $('batchModalTitle').innerHTML = 'Select individual batches for <b>' + esc(productForBatch.name) + '</b> (need ' + neededQty + ', ' + totalAvail + ' available, ' + totalGood + ' good)';
     }
-
-    function activeSelectionArray() {
-        return individualBatchMode ? batchSelection : groupSelection;
-    }
-
-    window.selectAllBatches = function() {
-        var remaining = neededQty;
-        activeSelectionArray().forEach(function(sel) {
-            if (remaining <= 0) { sel.checkbox.checked = false; sel.qtyInput.disabled = true; sel.qtyInput.value = '0'; return; }
-            sel.checkbox.checked = true; sel.qtyInput.disabled = false;
-            var maxAvail = Math.max(sel.goodStock, 0);
-            var toAssign = Math.min(maxAvail, remaining);
-            sel.qtyInput.value = toAssign;
-            remaining -= toAssign;
-        });
-        updateBatchTotals();
-    };;;
-    
-    window.deselectAllBatches = function() {
-        activeSelectionArray().forEach(function(sel) {
-            sel.checkbox.checked = false; sel.qtyInput.disabled = true; sel.qtyInput.value = '0';
-        });
-        updateBatchTotals();
-    };;;
 
     function updateBatchTotals() {
         var assigned = 0;
-        activeSelectionArray().forEach(function(sel) {
-            if (sel.checkbox.checked) {
-                var v = parseInt(sel.qtyInput.value) || 0;
+        selArray().forEach(function (sel) {
+            if (sel.row) sel.row.classList.toggle('is-picked', !!(sel.cb && sel.cb.checked));
+            if (sel.cb && sel.cb.checked) {
+                var v = parseInt(sel.qi.value, 10) || 0;
                 var mx = Math.max(sel.goodStock, 0);
-                if (v > mx) { sel.qtyInput.value = mx; v = mx; }
-                if (v < 0) { sel.qtyInput.value = 0; v = 0; }
+                if (v > mx) { sel.qi.value = mx; v = mx; }
+                if (v < 0) { sel.qi.value = 0; v = 0; }
                 assigned += v;
             }
         });
-        var a = document.getElementById('assignedQty'); if (a) a.innerText = 'Assigned: ' + assigned;
-        var r = document.getElementById('remainingQty');
-        if (r) {
-            var rem = neededQty - assigned;
-            r.innerText = 'Remaining: ' + rem;
-            r.classList.remove('text-red-600', 'text-green-600');
-            if (rem < 0) r.classList.add('text-red-600');
-            else if (rem === 0) r.classList.add('text-green-600');
-        }
+        $('assignedQty').textContent = 'Assigned: ' + assigned;
+        var r = $('remainingQty'), rem = neededQty - assigned;
+        r.textContent = 'Remaining: ' + rem;
+        r.classList.remove('v-bad', 'v-good');
+        if (rem < 0) r.classList.add('v-bad'); else if (rem === 0 && neededQty > 0) r.classList.add('v-good');
     }
 
-    window.closeBatchModal = function() {
-        document.getElementById('batchModal').classList.add('hidden');
-        currentProductForBatch = null;
-        neededQty = 0;
-        groupSelection = [];
-        batchSelection = [];
-        individualBatchMode = false;
-        var t = document.getElementById('individualBatchToggle'); if (t) t.checked = false;
-        var h = document.getElementById('modeHint'); if (h) h.textContent = 'FIFO applies automatically';
-    };;;
+    function onPickChange(el) {
+        var sel = selArray()[parseInt(el.getAttribute('data-i'), 10)];
+        if (!sel) return;
+        sel.qi.disabled = !sel.cb.checked;
+        if (sel.cb.checked && sel.qi.value === '0') sel.qi.value = '1';
+        else if (!sel.cb.checked) sel.qi.value = '0';
+        updateBatchTotals();
+    }
 
-    // ========== confirmBatchSelection with stock validation ==========
-    window.confirmBatchSelection = function() {
-        var assigned = 0, selected = [], faultySelected = false, totalCost = 0;
-        if (individualBatchMode) {
-            batchSelection.forEach(function(sel) {
-                if (!sel.checkbox.checked) return;
-                var qty = parseInt(sel.qtyInput.value) || 0;
+    function selectAllBatches() {
+        var remaining = neededQty;
+        selArray().forEach(function (sel) {
+            if (remaining <= 0) { sel.cb.checked = false; sel.qi.disabled = true; sel.qi.value = '0'; return; }
+            sel.cb.checked = true; sel.qi.disabled = false;
+            var give = Math.min(Math.max(sel.goodStock, 0), remaining);
+            sel.qi.value = give;
+            remaining -= give;
+        });
+        updateBatchTotals();
+    }
+    function deselectAllBatches() {
+        selArray().forEach(function (sel) { sel.cb.checked = false; sel.qi.disabled = true; sel.qi.value = '0'; });
+        updateBatchTotals();
+    }
+
+    function confirmBatchSelection() {
+        var assigned = 0, selected = [], faultySelected = false, totalCost = 0, pickError = null;
+
+        function push(batchId, qty, b) {
+            var bf = b.is_faulty || (b.claimed_quantity || 0) > 0;
+            if (bf) faultySelected = true;
+            selected.push({ batch_id: batchId, qty: qty, batch: b, is_fallback: false, is_faulty: bf,
+                good_stock: Math.max((b.remaining_quantity || 0) - (b.claimed_quantity || 0), 0) });
+            totalCost += qty * (b.cost_price || 0);
+        }
+
+        if (individualMode) {
+            batchSel.forEach(function (sel) {
+                if (!sel.cb.checked) return;
+                var qty = parseInt(sel.qi.value, 10) || 0;
                 if (qty <= 0) return;
                 assigned += qty;
-                var b = sel.batch;
-                var bf = b.is_faulty || (b.claimed_quantity || 0) > 0;
-                if (bf) faultySelected = true;
-                selected.push({ batch_id: sel.batchId, qty: qty, batch: b, is_fallback: false, is_faulty: bf, good_stock: Math.max((b.remaining_quantity || 0) - (b.claimed_quantity || 0), 0) });
-                totalCost += qty * (b.cost_price || 0);
+                push(sel.batchId, qty, sel.batch);
             });
         } else {
-            groupSelection.forEach(function(sel) {
-                if (!sel.checkbox.checked) return;
-                var qty = parseInt(sel.qtyInput.value) || 0;
+            groupSel.forEach(function (sel) {
+                if (!sel.cb.checked || pickError) return;
+                var qty = parseInt(sel.qi.value, 10) || 0;
                 if (qty <= 0) return;
                 assigned += qty;
                 var picks;
                 try { picks = window.fifoPickFromGroup(sel.group, qty); }
-                catch (err) { alert(err.message); return; }
-                picks.forEach(function(p) {
-                    var bf = p.batch.is_faulty || (p.batch.claimed_quantity || 0) > 0;
-                    if (bf) faultySelected = true;
-                    selected.push({ batch_id: p.batch_id, qty: p.qty, batch: p.batch, is_fallback: false, is_faulty: bf, good_stock: Math.max((p.batch.remaining_quantity || 0) - (p.batch.claimed_quantity || 0), 0) });
-                    totalCost += p.qty * (p.batch.cost_price || 0);
-                });
+                catch (err) { pickError = err.message; return; }
+                picks.forEach(function (p) { push(p.batch_id, p.qty, p.batch); });
             });
         }
-        if (assigned !== neededQty) { alert('Please assign exactly ' + neededQty + ' units. Currently: ' + assigned); return; }
-        if (selected.length === 0) { alert(individualBatchMode ? 'Select at least one batch.' : 'Select at least one price tier.'); return; }
-        if (faultySelected) { if (!confirm('Selling from batches with claimed/faulty items. Continue?')) return; }
-        var discount = parseFloat(document.getElementById('discount').value) || 0;
+
+        if (pickError) { toast(pickError, 'err'); return; }
+        if (assigned !== neededQty) { toast('Assign exactly ' + neededQty + ' units. Currently: ' + assigned, 'warn'); return; }
+        if (!selected.length) { toast(individualMode ? 'Select at least one batch.' : 'Select at least one price tier.', 'warn'); return; }
+        if (faultySelected && !confirm('Selling from batches with claimed/faulty items. Continue?')) return;
+
+        var discount = num($('discount').value);
         var subtotal = 0;
-        selected.forEach(function(s) { subtotal += s.qty * s.batch.selling_price; });
+        selected.forEach(function (s) { subtotal += s.qty * s.batch.selling_price; });
         var finalTotal = Math.max(subtotal - discount, 0);
-        var productWithCorrectCost = Object.assign({}, currentProductForBatch, {
-            cost_price: neededQty > 0 ? (totalCost / neededQty) : (currentProductForBatch.cost_price || 0)
-        });
-        cart.push({ product: productWithCorrectCost, qty: neededQty, discount: discount, selectedBatches: selected, subtotal: subtotal, final: finalTotal, isFallback: false, totalCost: totalCost, hasFaulty: faultySelected });
+        var productWithCost = Object.assign({}, productForBatch, { cost_price: neededQty > 0 ? (totalCost / neededQty) : (productForBatch.cost_price || 0) });
+
+        cart.push({ product: productWithCost, qty: neededQty, discount: discount, selectedBatches: selected,
+                    subtotal: subtotal, final: finalTotal, isFallback: false, totalCost: totalCost, hasFaulty: faultySelected });
         updateCart();
         closeBatchModal();
-        document.getElementById('quantity').value = '';
-        document.getElementById('discount').value = '';
-    };;;
+        $('quantity').value = '';
+        $('discount').value = '';
+        toast('Added to cart.', 'ok');
+    }
 
-    // ---------- Cart management with stock breakdown ----------
+    // ============================================================
+    // CART
+    // ============================================================
     function updateCart() {
-        const container = document.getElementById('cartItems');
+        var box = $('cartItems');
         if (!cart.length) {
-            container.innerHTML = '<div class="text-gray-400 p-4 text-center">{{ t("sales.cart_empty") }}</div>';
-            document.getElementById('grandTotal').innerText = formatMoney(0);
+            box.innerHTML = '<div class="sl-empty">' + esc(L('sales.cart_empty', 'Your cart is empty')) + '</div>';
+            $('grandTotal').textContent = money(0);
             return;
         }
-        let grandTotal = 0;
-        container.innerHTML = '';
-        cart.forEach((item, idx) => {
-            grandTotal += item.final;
-            const card = document.createElement('div');
-            card.className = 'border rounded-lg p-3 bg-gray-50';
-            const fallbackWarning = item.isFallback ? 
-                '<span class="text-orange-500 text-xs font-bold ml-2">⚠️ FALLBACK</span>' : '';
-            const faultyWarning = item.hasFaulty ? 
-                '<span class="text-red-500 text-xs font-bold ml-2">⚠️ FAULTY</span>' : '';
-            
-            // Calculate stock breakdown for display
-            let totalGood = 0;
-            let totalClaimed = 0;
-            item.selectedBatches.forEach(b => {
-                totalGood += b.good_stock || 0;
-                if (b.is_faulty) totalClaimed += b.qty;
-            });
-            
-            card.innerHTML = `
-                <div class="flex justify-between items-start">
-                    <div class="flex-1">
-                        <div>
-                            <strong>${item.product.name} (${item.product.brand})</strong>
-                            ${fallbackWarning}
-                            ${faultyWarning}
-                        </div>
-                        <div class="text-sm text-gray-600">Qty: ${item.qty} | Discount: ${formatMoney(item.discount)}</div>
-                        <div class="text-xs text-gray-500 mt-1">Batches:</div>
-                        <div class="text-xs">${item.selectedBatches.map(b => 
-                            `Batch #${b.batch_id}: ${b.qty} @ ${formatMoney(b.batch.selling_price)}${b.is_faulty ? ' ⚠️' : ''}`
-                        ).join('<br>')}</div>
-                        <div class="text-xs text-gray-400 mt-1">
-                            ${item.isFallback ? '⚠️ Fallback batch (no real inventory deduction)' : ''}
-                            ${item.hasFaulty ? '⚠️ Contains faulty/claimed items' : ''}
-                        </div>
-                    </div>
-                    <div class="text-right">
-                        <div class="font-bold">${formatMoney(item.final)}</div>
-                        <button onclick="removeCartItem(${idx})" class="text-red-500 text-sm">Remove</button>
-                    </div>
-                </div>
-            `;
-            container.appendChild(card);
-        });
-        document.getElementById('grandTotal').innerText = formatMoney(grandTotal);
+        var grand = 0;
+        box.innerHTML = cart.map(function (item, idx) {
+            grand += item.final;
+            return '<div class="sl-item' + (item.hasFaulty ? ' sl-item--faulty' : '') + '">' +
+                '<div class="sl-item__main">' +
+                    '<div class="sl-item__name">' + esc(item.product.name) + ' <span style="font-weight:500; color:var(--text-light);">(' + esc(item.product.brand) + ')</span>' +
+                        (item.hasFaulty ? '<span class="sl-chip sl-chip--red">⚠️ Faulty</span>' : '') + '</div>' +
+                    '<div class="sl-item__meta">Qty: ' + item.qty + ' · Discount: ' + money(item.discount) + '</div>' +
+                    '<div class="sl-item__batches">' + item.selectedBatches.map(function (b) {
+                        return 'Batch #' + esc(b.batch_id) + ': ' + b.qty + ' @ ' + money(b.batch.selling_price) + (b.is_faulty ? ' ⚠️' : '');
+                    }).join('<br>') + '</div>' +
+                    (item.hasFaulty ? '<div class="sl-item__batches v-bad">Contains faulty or claimed items</div>' : '') +
+                '</div>' +
+                '<div class="sl-item__side">' +
+                    '<span class="sl-item__price">' + money(item.final) + '</span>' +
+                    '<button type="button" class="sl-link" data-act="remove-item" data-idx="' + idx + '">Remove</button>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+        $('grandTotal').textContent = money(grand);
     }
-    
-    window.removeCartItem = function(index) {
-        cart.splice(index, 1);
-        updateCart();
-    };
 
-    document.getElementById('addToCartBtn').addEventListener('click', async () => {
-        if (!currentProduct) { alert('Please select a product first.'); return; }
-        const qty = parseInt(document.getElementById('quantity').value);
-        if (isNaN(qty) || qty <= 0) { alert('Please enter a valid quantity.'); return; }
-        if (qty > currentProduct.stock) { alert(`Only ${currentProduct.stock} units available in stock.`); return; }
-        await openBatchSelector(currentProduct, qty);
-    });
-
-    // ---------- Payment Modal Functions ----------
-    function selectPayment(method, event) {
-        console.log("✅ Payment method selected:", method);
-        selectedPaymentMethod = method;
-        selectedChequeNumber = null;
-        document.getElementById('chequeInputContainer').classList.add('hidden');
-        
-        document.querySelectorAll('.payment-option').forEach(btn => {
-            btn.classList.remove('bg-indigo-50', 'border-indigo-500');
-        });
-        if (event && event.target) {
-            const clickedBtn = event.target.closest('.payment-option');
-            if (clickedBtn) clickedBtn.classList.add('bg-indigo-50', 'border-indigo-500');
+    function addToCart() {
+        if (!currentProduct) { toast('Select a product first.', 'warn'); return; }
+        var qty = parseInt($('quantity').value, 10);
+        if (isNaN(qty) || qty <= 0) { toast('Enter a valid quantity.', 'warn'); $('quantity').focus(); return; }
+        var avail = availableStock(currentProduct);
+        if ((currentProduct.batches || []).length && qty > avail) {
+            var inCart = (currentProduct.stock || 0) - avail;
+            toast('Only ' + avail + ' units available' + (inCart > 0 ? ' (' + inCart + ' already in the cart).' : '.'), 'warn');
+            return;
         }
+        openBatchSelector(currentProduct, qty);
     }
-    window.selectPayment = selectPayment;
 
-    function showChequeInput(event) {
-        console.log("✅ Cheque payment selected");
-        selectedPaymentMethod = 'cheque';
-        document.getElementById('chequeInputContainer').classList.remove('hidden');
-        
-        document.querySelectorAll('.payment-option').forEach(btn => {
-            btn.classList.remove('bg-indigo-50', 'border-indigo-500');
-        });
-        if (event && event.target) {
-            const clickedBtn = event.target.closest('.payment-option');
-            if (clickedBtn) clickedBtn.classList.add('bg-indigo-50', 'border-indigo-500');
+    // ============================================================
+    // DATE / TIME
+    // ============================================================
+    function parseSaleTime(str) {
+        var m = /^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$|^(\d{1,2}):(\d{2})$/i.exec(str.trim());
+        if (!m) return null;
+        var h, min, ap = m[3] ? m[3].toLowerCase() : null;
+        if (ap) {
+            h = parseInt(m[1], 10); min = m[2] ? parseInt(m[2], 10) : 0;
+            if (h < 1 || h > 12) return null;
+            if (ap === 'p' && h < 12) h += 12;
+            if (ap === 'a' && h === 12) h = 0;
+        } else {
+            h = parseInt(m[4], 10); min = parseInt(m[5], 10);
         }
-    }
-    window.showChequeInput = showChequeInput;
-
-    function closePaymentModal() {
-        document.getElementById('paymentModal').classList.add('hidden');
-        document.getElementById('chequeNumber').value = '';
-        document.querySelectorAll('.payment-option').forEach(btn => {
-            btn.classList.remove('bg-indigo-50', 'border-indigo-500');
-        });
+        if (isNaN(h) || isNaN(min) || h > 23 || min > 59) return null;
+        return { h: h, m: min };
     }
 
-    // ✅ Fixed date/time parsing
+    // Returns "YYYY-MM-DD HH:MM:SS", or null when the time text cannot be read.
     function getSaleDateTime() {
-        const dateVal = document.getElementById('saleDate').value;
-        const timeVal = document.getElementById('saleTime').value;
-        
-        if (dateVal && timeVal) {
-            try {
-                let hours = 0, minutes = 0;
-                let timeStr = timeVal.trim();
-                
-                const isPM = timeStr.toLowerCase().includes('pm');
-                const isAM = timeStr.toLowerCase().includes('am');
-                
-                let cleanTime = timeStr.replace(/[ap]m\s*/gi, '').trim();
-                let parts = cleanTime.split(':');
-                if (parts.length === 2) {
-                    hours = parseInt(parts[0]);
-                    minutes = parseInt(parts[1]);
-                    
-                    if (isPM && hours < 12) hours += 12;
-                    if (isAM && hours === 12) hours = 0;
-                    
-                    if (isNaN(hours) || isNaN(minutes) || hours > 23 || minutes > 59) {
-                        throw new Error('Invalid time');
-                    }
-                } else {
-                    if (parts.length === 2) {
-                        hours = parseInt(parts[0]);
-                        minutes = parseInt(parts[1]);
-                        if (isNaN(hours) || isNaN(minutes) || hours > 23 || minutes > 59) {
-                            throw new Error('Invalid time');
-                        }
-                    } else {
-                        throw new Error('Invalid time format');
-                    }
-                }
-                
-                const time24 = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:00`;
-                const result = `${dateVal} ${time24}`;
-                console.log(`📅 Formatted date/time: ${result}`);
-                return result;
-                
-            } catch(e) {
-                console.warn('⚠️ Date/time parsing failed:', e.message);
-                try {
-                    const now = new Date();
-                    const hours = now.getHours().toString().padStart(2, '0');
-                    const minutes = now.getMinutes().toString().padStart(2, '0');
-                    const fallback = `${dateVal} ${hours}:${minutes}:00`;
-                    console.log(`🔄 Using fallback date/time: ${fallback}`);
-                    return fallback;
-                } catch {
-                    const now = new Date();
-                    const date = now.toISOString().split('T')[0];
-                    const time = now.toTimeString().split(' ')[0];
-                    console.log(`🔄 Using current date/time as fallback: ${date} ${time}`);
-                    return `${date} ${time}`;
-                }
-            }
-        }
-        
-        const now = new Date();
-        const date = now.toISOString().split('T')[0];
-        const time = now.toTimeString().split(' ')[0];
-        console.log(`📅 No date/time selected, using current: ${date} ${time}`);
-        return `${date} ${time}`;
+        var now = new Date();
+        var dv = $('saleDate').value || ymd(now);
+        var tv = $('saleTime').value.trim();
+        if (!tv) return dv + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+        var t = parseSaleTime(tv);
+        if (!t) return null;
+        return dv + ' ' + pad(t.h) + ':' + pad(t.m) + ':00';
     }
 
-    // ========== FIXED: Execute Sale with BOTH IDs for compatibility ==========
-    async function executeSaleWithPayment(paymentMethod, chequeNum) {
-        if (!pendingSaleCallback) return;
-        
-        console.log("🚀 Executing sale with payment method:", paymentMethod);
-        console.log("🚀 Cheque number:", chequeNum);
-        
-        const cartItems = pendingSaleCallback.cart.map(item => ({ 
-            product: item.product, 
-            qty: item.qty, 
-            discount: item.discount 
-        }));
-        
-        const selectedBatches = [];
-        pendingSaleCallback.cart.forEach(item => {
-            // ✅ FIX: Get the product ID correctly
-            const productId = item.product.product_id || item.product.id;
-            
-            if (!productId) {
-                console.warn('⚠️ Missing product_id for item:', item.product);
-                return;
-            }
-            
-            item.selectedBatches.forEach(b => {
-                selectedBatches.push({ 
-                    batch_id: b.batch_id, 
-                    qty: b.qty, 
-                    product_id: productId,
-                    // ✅ Also send as 'id' for backward compatibility with backend
-                    id: productId
-                });
+    function setDefaultDateTime() {
+        var now = new Date();
+        $('saleDate').value = ymd(now);
+        var h = now.getHours(), ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+        $('saleTime').value = h + ':' + pad(now.getMinutes()) + ' ' + ampm;
+    }
+
+    // ============================================================
+    // PAYMENT + SALE
+    // ============================================================
+    function openPaymentModal() {
+        selectedPayment = null;
+        $('chequeNumber').value = '';
+        $('chequeInputContainer').classList.add('hidden');
+        document.querySelectorAll('#paymentModal .sl-pay').forEach(function (b) { b.classList.remove('is-selected'); b.setAttribute('aria-checked', 'false'); });
+        $('paymentModal').classList.remove('hidden');
+    }
+    function closePaymentModal() { $('paymentModal').classList.add('hidden'); }
+
+    function choosePayment(btn) {
+        selectedPayment = btn.getAttribute('data-method');
+        document.querySelectorAll('#paymentModal .sl-pay').forEach(function (b) {
+            var on = (b === btn);
+            b.classList.toggle('is-selected', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        var cheque = selectedPayment === 'cheque';
+        $('chequeInputContainer').classList.toggle('hidden', !cheque);
+        if (cheque) $('chequeNumber').focus();
+    }
+
+    function startCompleteSale() {
+        if (!cart.length) { toast('The cart is empty.', 'warn'); return; }
+        var saleDatetime = getSaleDateTime();
+        if (!saleDatetime) { toast('Sale time not understood. Use a format like 2:30 PM or 14:30.', 'warn'); $('saleTime').focus(); return; }
+        if (cart.some(function (i) { return i.hasFaulty; }) &&
+            !confirm('⚠️ One or more items are from FAULTY batches (claimed as damaged or defective).\n\nContinue with sale?')) return;
+        pendingSale = { cart: cart.slice(), saleDatetime: saleDatetime };
+        openPaymentModal();
+    }
+
+    function savedOfflineNotice(total, itemCount) {
+        $('receiptPreview').innerHTML =
+            '<div class="sl-notice"><b>⚠️ Offline sale saved</b><br>' +
+            'This sale is saved on this device and will sync when you reconnect.<br><br>' +
+            '<b>Total:</b> ' + money(total) + '<br><b>Items:</b> ' + itemCount + '<br><br>' +
+            '<span class="sl-sub">Sale ID: pending (' + esc(new Date().toLocaleString()) + ')</span></div>';
+    }
+
+    async function executeSale(method, chequeNum) {
+        if (!pendingSale || isSubmitting) return;
+        isSubmitting = true;
+        $('completeSaleBtn').disabled = true;
+
+        var sale = pendingSale;
+        var cartItems = sale.cart.map(function (item) { return { product: item.product, qty: item.qty, discount: item.discount }; });
+        var selectedBatches = [];
+        sale.cart.forEach(function (item) {
+            var productId = item.product.product_id || item.product.id;
+            if (!productId) { console.warn('Missing product_id for item:', item.product); return; }
+            item.selectedBatches.forEach(function (b) {
+                // "id" is sent as well for backward compatibility with the backend
+                selectedBatches.push({ batch_id: b.batch_id, qty: b.qty, product_id: productId, id: productId });
             });
         });
-        
-        const payload = { 
-            cart_items: cartItems, 
-            sale_datetime: pendingSaleCallback.saleDatetime, 
+        var payload = {
+            cart_items: cartItems,
+            sale_datetime: sale.saleDatetime,
             selected_batches: selectedBatches,
-            payment_method: paymentMethod,
+            payment_method: method,
             cheque_number: chequeNum,
-            sync_id: 'sid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10),
+            sync_id: 'sid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10)
         };
-        
-        console.log("📅 Sale datetime from form:", pendingSaleCallback.saleDatetime);
-        console.log("📦 Sending payload:", JSON.stringify(payload, null, 2));
-        
+
         try {
-            const res = await fetch('/api/sales/complete', {
+            var res = await fetch('/api/sales/complete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',  // ✅ Ensure cookie is sent
+                credentials: 'include',
                 body: JSON.stringify(payload)
             });
-            
             if (!res.ok) {
-                const errorData = await res.json();
-                throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+                var errorData = {};
+                try { errorData = await res.json(); } catch (_) {}
+                throw new Error(errorData.error || ('HTTP error! status: ' + res.status));
             }
-            
-            const data = await res.json();
-            console.log("📥 Response data:", data);
-            
+            var data = await res.json();
             if (data.success) {
                 lastSale = data;
-                document.getElementById('receiptPreview').innerHTML = `<pre class="whitespace-pre-wrap">${data.receipt_text}</pre>`;
-                document.getElementById('printReceiptBtn').disabled = false;
+                $('receiptPreview').innerHTML = '<pre>' + esc(data.receipt_text) + '</pre>';
+                $('printReceiptBtn').disabled = false;
                 cart = [];
                 updateCart();
                 loadProducts();
-                alert(`Sale completed! Total: ${formatMoney(data.total)}\nPayment: ${data.payment_method || paymentMethod}${data.cheque_number ? ' #' + data.cheque_number : ''}`);
+                toast('Sale completed. Total: ' + money(data.total) + '\nPayment: ' + (data.payment_method || method) + (data.cheque_number ? ' #' + data.cheque_number : ''), 'ok');
             } else {
-                alert('Error: ' + data.error);
+                toast('Error: ' + data.error, 'err');
             }
         } catch (error) {
-            console.warn('Network error, saving sale offline:', error);
-            
+            console.warn('Sale request failed:', error);
             if (!navigator.onLine) {
-                // Use central pending operation
-                if (typeof savePendingOperation === 'function') {
-                    try {
+                var saved = false;
+                try {
+                    if (typeof savePendingOperation === 'function') {
                         await savePendingOperation('sales', 'add', 'temp_' + Date.now(), payload);
-                        alert('Sale saved locally. It will be synced when you reconnect.');
-                    } catch (e) {
-                        console.error('Failed to save pending sale:', e);
-                        alert('Could not save sale offline. Please try again.');
-                    }
-                } else {
-                    // Fallback to legacy localStorage (if sync.js not loaded)
-                    console.warn('savePendingOperation not available, using localStorage fallback');
-                    if (typeof savePendingSale === 'function') {
+                        saved = true;
+                    } else if (typeof savePendingSale === 'function') {
                         savePendingSale(payload);
+                        saved = true;
                     }
+                } catch (e) { console.error('Failed to save pending sale:', e); }
+
+                if (saved) {
+                    if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
+                    var total = sale.cart.reduce(function (s, i) { return s + i.final; }, 0);
+                    savedOfflineNotice(total, sale.cart.length);
+                    cart = [];
+                    updateCart();
+                    toast('You are offline. Sale saved locally and will sync later.', 'warn');
+                } else {
+                    // keep the cart so nothing is lost
+                    toast('Could not save the sale offline. The cart is kept. Try again.', 'err');
                 }
-                
-                if (typeof updatePendingBadge === 'function') {
-                    updatePendingBadge();
-                }
-                
-                cart = [];
-                updateCart();
-                
-                document.getElementById('receiptPreview').innerHTML = `
-                    <div class="bg-yellow-100 border border-yellow-400 text-yellow-700 p-3 rounded">
-                        <strong>⚠️ Offline Sale Saved</strong><br>
-                        This sale has been saved locally and will be synced when you reconnect.
-                        <br><br>
-                        <strong>Total:</strong> ${formatMoney(payload.cart_items.reduce((sum, item) => sum + item.qty * item.product.selling_price, 0))}
-                        <br>
-                        <strong>Items:</strong> ${payload.cart_items.length}
-                        <br><br>
-                        <span class="text-xs">Sale ID: pending (${new Date().toLocaleString()})</span>
-                    </div>
-                `;
-                
-                alert('You are offline. Sale saved locally and will be synced later.');
             } else {
-                alert('❌ Sale failed: ' + error.message);
+                toast('❌ Sale failed: ' + error.message, 'err');
             }
         }
-        
-        pendingSaleCallback = null;
-        selectedPaymentMethod = null;
-        selectedChequeNumber = null;
+
+        isSubmitting = false;
+        $('completeSaleBtn').disabled = false;
+        pendingSale = null;
+        selectedPayment = null;
     }
 
-    // ---------- Complete Sale Button ----------
-    document.getElementById('completeSaleBtn').addEventListener('click', async () => {
-        if (cart.length === 0) {
-            alert('Cart is empty.');
-            return;
+    function confirmPayment() {
+        if (isSubmitting) return;
+        if (!selectedPayment) { toast('Select a payment method.', 'warn'); return; }
+        var cheque = null;
+        if (selectedPayment === 'cheque') {
+            cheque = $('chequeNumber').value.trim();
+            if (!cheque) { toast('Enter the cheque number.', 'warn'); $('chequeNumber').focus(); return; }
         }
-        
-        // Check if there are fallback or faulty batches in cart
-        const hasFallback = cart.some(item => item.isFallback);
-        const hasFaulty = cart.some(item => item.hasFaulty);
-        
-        if (hasFallback || hasFaulty) {
-            let warningMsg = '⚠️ ';
-            if (hasFallback) warningMsg += 'One or more items are using FALLBACK batches (no real inventory batch exists). Stock will NOT be deducted. ';
-            if (hasFaulty) warningMsg += 'One or more items are from FAULTY batches (claimed as damaged/defective). ';
-            warningMsg += '\n\nContinue with sale?';
-            if (!confirm(warningMsg)) {
-                return;
-            }
-        }
-        
-        pendingSaleCallback = {
-            cart: [...cart],
-            saleDatetime: getSaleDateTime()
-        };
-        
-        selectedPaymentMethod = null;
-        selectedChequeNumber = null;
-        document.getElementById('chequeNumber').value = '';
-        document.getElementById('chequeInputContainer').classList.add('hidden');
-        
-        document.querySelectorAll('.payment-option').forEach(btn => {
-            btn.classList.remove('bg-indigo-50', 'border-indigo-500');
-        });
-        
-        document.getElementById('paymentModal').classList.remove('hidden');
-    });
-
-    // ---------- Confirm Payment Button (License REMOVED) ----------
-    document.getElementById('confirmPaymentBtn').addEventListener('click', async () => {
-        console.log("🔘 Confirm button clicked. Current payment method:", selectedPaymentMethod);
-        
-        if (!selectedPaymentMethod) {
-            alert('Please select a payment method.');
-            return;
-        }
-        
-        if (selectedPaymentMethod === 'cheque') {
-            const chequeNumber = document.getElementById('chequeNumber').value.trim();
-            console.log("💰 Cheque number entered:", chequeNumber);
-            if (!chequeNumber) {
-                alert('Please enter cheque number.');
-                return;
-            }
-            selectedChequeNumber = chequeNumber;
-        }
-        
-        const paymentMethodToUse = selectedPaymentMethod;
-        const chequeNumberToUse = selectedChequeNumber;
-        
-        console.log("✅ Final payment data - Method:", paymentMethodToUse, "Cheque:", chequeNumberToUse);
-        
+        var method = selectedPayment;
         closePaymentModal();
-        
-        // ✅ License check removed – proceed directly to sale
-        await executeSaleWithPayment(paymentMethodToUse, chequeNumberToUse);
-    });
+        executeSale(method, cheque);
+    }
 
-    document.getElementById('cancelPaymentBtn').addEventListener('click', () => {
-        console.log("❌ Payment cancelled");
-        closePaymentModal();
-        pendingSaleCallback = null;
-    });
-
-    // ---------- Print Receipt ----------
-    document.getElementById('printReceiptBtn').addEventListener('click', () => {
+    function printReceipt() {
         if (!lastSale) return;
-        const printWindow = window.open('', '_blank');
-        printWindow.document.write(`
-            <html>
-            <head><title>Receipt</title>
-            <style>body { font-family: monospace; padding: 20px; } pre { white-space: pre-wrap; }</style>
-            </head>
-            <body><pre>${lastSale.receipt_text}</pre>
-            <script>window.print();<\/script>
-            </body>
-            </html>
-        `);
-        printWindow.document.close();
-    });
-
-    // ---------- Set default date/time ----------
-    function setDefaultDateTime() {
-        const now = new Date();
-        document.getElementById('saleDate').value = now.toISOString().split('T')[0];
-        let hours = now.getHours();
-        const minutes = now.getMinutes();
-        const ampm = hours >= 12 ? 'PM' : 'AM';
-        hours = hours % 12 || 12;
-        document.getElementById('saleTime').value = `${hours}:${minutes.toString().padStart(2,'0')} ${ampm}`;
+        var w = window.open('', '_blank');
+        if (!w) { toast('Allow pop-ups to print the receipt.', 'warn'); return; }
+        w.document.write('<html><head><title>Receipt</title><style>body{font-family:monospace;padding:20px}pre{white-space:pre-wrap}</style></head><body><pre>' +
+            esc(lastSale.receipt_text) + '</pre><script>window.print();<\/script></body></html>');
+        w.document.close();
     }
 
-    // ---------- Online/Offline refresh ----------
-    window.addEventListener('online', function() {
-        loadProducts();
-        // Check for pending sales and prompt sync
-        if (typeof getPendingCount === 'function') {
-            getPendingCount().then(count => {
-                if (count > 0) {
-                    document.getElementById('receiptPreview').innerHTML = `
-                        <div class="bg-blue-100 border border-blue-400 text-blue-700 p-3 rounded">
-                            <strong>🔄 Syncing pending sales...</strong><br>
-                            You have ${count} pending sales. They will be synced automatically.
-                        </div>
-                    `;
-                }
-            });
-        }
-    });
+    // ============================================================
+    // OFFLINE DATA (replaces the sidebar button's handler on this page)
+    // ============================================================
+    async function clearOfflineData() {
+        if (!confirm('⚠️ Clear cached products and any sales saved offline on this device?\n\nUnsynced offline sales will be lost.')) return;
+        [ 'pending_sales', 'offline_sales', CACHE_KEY, 'sales_license_cache' ].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+        Object.keys(localStorage).forEach(function (k) { if (k.indexOf('batches_') === 0) localStorage.removeItem(k); });
+        var d = getDb();
+        try { if (d) { await d.products.clear(); await d.batches.clear(); } } catch (e) { console.warn(e); }
+        toast('✅ Offline data cleared. Reloading…', 'ok');
+        setTimeout(function () { location.reload(); }, 600);
+    }
 
-    // ---------- Initialization ----------
-    document.addEventListener('DOMContentLoaded', function() {
-        loadProducts();
-        if (typeof updatePendingBadge === 'function') updatePendingBadge();
+    // ============================================================
+    // EVENTS
+    // ============================================================
+    function handleAction(el) {
+        var act = el.getAttribute('data-act');
+        switch (act) {
+            case 'refresh-products': loadProducts(); break;
+            case 'dismiss-success':  $('loadingSuccessPrompt').classList.add('hidden'); break;
+            case 'select-product':   selectProduct(parseInt(el.getAttribute('data-idx'), 10)); break;
+            case 'add-to-cart':      addToCart(); break;
+            case 'remove-item':
+                cart.splice(parseInt(el.getAttribute('data-idx'), 10), 1);
+                updateCart();
+                break;
+            case 'complete-sale':    startCompleteSale(); break;
+            case 'print-receipt':    printReceipt(); break;
+            case 'close-batch':      closeBatchModal(); break;
+            case 'select-all':       selectAllBatches(); break;
+            case 'deselect-all':     deselectAllBatches(); break;
+            case 'confirm-batch':    confirmBatchSelection(); break;
+            case 'pay':              choosePayment(el); break;
+            case 'cancel-payment':   closePaymentModal(); pendingSale = null; break;
+            case 'confirm-payment':  confirmPayment(); break;
+        }
+    }
+
+    function init() {
+        $('searchProduct').addEventListener('input', renderProductList);
+        $('individualBatchToggle').addEventListener('change', function () {
+            individualMode = this.checked;
+            setHint();
+            if (productForBatch && neededQty > 0) renderBatchModal();
+        });
+
+        var list = $('batchList');
+        list.addEventListener('change', function (e) {
+            var t = e.target;
+            if (t.classList.contains('sl-pick')) onPickChange(t);
+            else if (t.classList.contains('sl-qty')) updateBatchTotals();   // also clamps the value
+        });
+        list.addEventListener('input', function (e) { if (e.target.classList.contains('sl-qty')) updateBatchTotals(); });
+
+        ['quantity', 'discount'].forEach(function (id) {
+            $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addToCart(); } });
+        });
+        $('chequeNumber').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); confirmPayment(); } });
+
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            var actEl = t.closest('[data-act]');
+            if (actEl && PAGE.contains(actEl)) handleAction(actEl);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            if (!$('paymentModal').classList.contains('hidden')) { closePaymentModal(); pendingSale = null; return; }
+            if (!$('batchModal').classList.contains('hidden')) closeBatchModal();
+        });
+
+        updateCart();
         setDefaultDateTime();
-        
-        // Check for pending sales
+        loadProducts();
+        if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
+    }
+
+    window.addEventListener('online', function () {
+        updateOfflineBanner();
+        loadProducts();
         if (typeof getPendingCount === 'function') {
-            getPendingCount().then(count => {
+            getPendingCount().then(function (count) {
                 if (count > 0) {
-                    console.log(`📤 Found ${count} pending sales on load`);
+                    $('receiptPreview').innerHTML = '<div class="sl-notice"><b>🔄 Syncing pending sales…</b><br>You have ' + count + ' pending sale(s). They will sync automatically.</div>';
                 }
             });
         }
     });
+    window.addEventListener('offline', updateOfflineBanner);
+
+    // base.html calls loadProducts() after every background sync
+    window.loadProducts = loadProducts;
+    window.refreshProducts = loadProducts;
+    window.clearOfflineData = clearOfflineData;
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();
 </script>
 {% endblock %}

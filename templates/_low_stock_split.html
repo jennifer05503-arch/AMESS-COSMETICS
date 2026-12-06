@@ -13,15 +13,192 @@
      data-label-batch-level="{{ t('products.low_stock.batch_level') }}"
      data-label-product-level="{{ t('products.low_stock.product_level') }}"
      data-label-none="{{ t('products.low_stock.none') }}"
-     class="bg-white rounded-xl shadow-md p-4 mb-4">
-    <div class="flex items-center justify-between mb-3">
-        <h2 class="text-base md:text-xl font-semibold">⚠️ {{ t('products.low_stock.title') }}</h2>
-        <span class="text-xs text-gray-400" id="lowStockSplitSubtitle">Loading…</span>
+     class="lss">
+
+    <div class="lss-head">
+        <h2 class="lss-title">⚠️ {{ t('products.low_stock.title') }}</h2>
+        <span class="lss-subtitle" id="lowStockSplitSubtitle">Loading…</span>
     </div>
-    <div id="lowStockSplitBody">
-        <div class="text-center text-gray-400 py-6 text-sm">Loading…</div>
+
+    <div id="lowStockSplitBody" class="lss-body">
+        <div class="lss-empty">Loading…</div>
     </div>
 </div>
+
+<style>
+/* ============================================================
+   AMESS COSMETICS — Low-stock split (scoped under .lss)
+   Matches .db-panel / .ts-panel look, gold accents, dark mode.
+   ============================================================ */
+.lss {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 16px;
+}
+.lss-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.lss-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.lss-subtitle {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}
+.lss-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+}
+
+/* ---------- Empty / loading ---------- */
+.lss-empty {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.86rem;
+    padding: 24px 12px;
+    line-height: 1.6;
+}
+
+/* ---------- Two-panel split grid (rendered by JS) ---------- */
+.lss-body > .low-stock-panel,
+.lss-body > [data-panel] {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+.lss-body > .low-stock-panel + .low-stock-panel,
+.lss-body > [data-panel] + [data-panel] {
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+/* Sub-section headings the JS renders */
+.lss-body h3,
+.lss-body h4,
+.lss-body .low-stock-heading {
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--gold-deep);
+    margin: 2px 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+body.dark-theme .lss-body h3,
+body.dark-theme .lss-body h4,
+body.dark-theme .lss-body .low-stock-heading {
+    color: var(--gold-light);
+}
+
+/* Generic list rendering of items */
+.lss-body ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 20rem;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.lss-body li,
+.lss-body .low-stock-row {
+    padding: 8px 11px;
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--warning, #C98A12);
+    border-radius: 10px;
+    background: var(--bg-card);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    transition: background 0.15s;
+}
+.lss-body li:hover,
+.lss-body .low-stock-row:hover {
+    background: var(--gold-soft);
+}
+.lss-body li strong,
+.lss-body .low-stock-row strong {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+/* Quantity / stock badge on the right */
+.lss-body .low-stock-qty,
+.lss-body li > span:last-child {
+    color: var(--danger, #D64545);
+    font-weight: 700;
+    font-family: var(--font-display);
+    white-space: nowrap;
+    font-size: 0.9rem;
+}
+
+/* Empty section inside a panel */
+.lss-body .low-stock-empty {
+    color: var(--text-light);
+    font-size: 0.82rem;
+    padding: 12px;
+    text-align: center;
+    border: 1px dashed var(--border-color);
+    border-radius: 10px;
+}
+
+/* Optional table variant if JS ever switches to tables */
+.lss-body table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+}
+.lss-body th {
+    text-align: left;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    font-weight: 700;
+}
+.lss-body td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-secondary);
+}
+.lss-body tr:last-child td { border-bottom: 0; }
+.lss-body tr:hover td { background: var(--gold-soft); }
+
+/* Scrollbar */
+.lss-body ul::-webkit-scrollbar { width: 7px; }
+.lss-body ul::-webkit-scrollbar-track { background: var(--hover-bg); border-radius: 10px; }
+.lss-body ul::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+body.dark-theme .lss-body ul::-webkit-scrollbar-thumb { background: #4A4232; }
+</style>
 
 <script src="{{ url_for('static', filename='js/low_stock_split.js') }}"></script>
 <script>

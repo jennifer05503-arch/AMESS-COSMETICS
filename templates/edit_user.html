@@ -1,159 +1,592 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("admin.offline_banner") }}
-</div>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Edit User (scoped under .eu)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.eu { max-width: 1400px; margin: 0 auto; }
+.eu .hidden { display: none !important; }
 
-<div class="flex items-center gap-2 mb-6">
-    <a href="/admin/users" class="text-indigo-600 hover:text-indigo-800 hover:underline">{{ t("admin.back_users") }}</a>
-    <h1 class="text-3xl font-bold text-gray-800 ml-4">{{ t("admin.edit_title") }}</h1>
-</div>
+/* ---------- Offline banner ---------- */
+.eu-offline {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+    border: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    background: #FBE0E0;
+    color: #8F2A2A;
+    font-weight: 500;
+}
+body.dark-theme .eu-offline {
+    background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5;
+}
 
-<!-- Self-edit banner -->
-{% if is_self %}
-<div class="mb-4 max-w-2xl bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg text-sm">
-    👤 <strong>You are editing your own account.</strong>
-    You can change your password, but you cannot change your own role or delete yourself.
-</div>
-{% endif %}
+/* ---------- Header ---------- */
+.eu-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.eu-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--gold-deep);
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    margin-bottom: 10px;
+}
+.eu-back:hover {
+    background: var(--gold-soft);
+    color: var(--text-primary);
+    border-color: var(--gold);
+}
+body.dark-theme .eu-back { color: var(--gold-light); }
 
-<div class="bg-white rounded-lg shadow p-6 max-w-2xl">
-    <!-- User Info -->
-    <div id="userInfo" class="mb-6">
-        <div class="flex items-center gap-3 mb-3">
-            <span class="text-lg font-semibold text-gray-700">{{ t("admin.user_label") }}</span>
-            <span id="userName" class="text-lg font-bold text-indigo-700"></span>
-            <span id="userRoleBadge" class="px-2 py-1 text-xs font-semibold rounded-full"></span>
-            {% if is_oxbee %}
-            <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">🔒 System Protected</span>
-            {% endif %}
-            {% if is_self %}
-            <span class="px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">👤 You</span>
-            {% endif %}
-        </div>
-        <p class="text-sm text-gray-500">{{ t("admin.joined") }} <span id="userCreated"></span></p>
-        <p class="text-sm text-gray-500">{{ t("admin.user_id_label") }} <span id="userIdDisplay"></span></p>
+.eu-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+body.dark-theme .eu-eyebrow { color: var(--gold-light); }
+.eu-title {
+    font-family: var(--font-display) !important;
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-primary);
+}
+.eu-rule {
+    height: 2px; width: 64px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin-top: 8px;
+}
+
+/* ---------- Self-edit notice ---------- */
+.eu-notice {
+    margin-bottom: 16px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    border: 1px solid rgba(43, 92, 153, 0.35);
+    border-left: 4px solid #2B5C99;
+    background: rgba(43, 92, 153, 0.08);
+    color: #2B5C99;
+    max-width: 680px;
+}
+body.dark-theme .eu-notice {
+    background: rgba(156, 192, 240, 0.08);
+    border-color: rgba(156, 192, 240, 0.3);
+    border-left-color: #9CC0F0;
+    color: #9CC0F0;
+}
+.eu-notice strong { color: inherit; }
+
+/* ---------- Card ---------- */
+.eu-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 4px solid var(--gold);
+    border-radius: 18px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    padding: 20px 22px;
+    max-width: 680px;
+}
+
+/* ---------- User info ---------- */
+.eu-userinfo {
+    padding-bottom: 18px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border-color);
+}
+.eu-userinfo__top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.eu-userinfo__label {
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+}
+.eu-userinfo__name {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+}
+.eu-userinfo__meta {
+    font-size: 0.78rem;
+    color: var(--text-light);
+    margin: 4px 0 0;
+    line-height: 1.55;
+}
+.eu-userinfo__meta span { color: var(--text-secondary); font-weight: 600; }
+
+/* Role / status badges */
+.eu-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+.eu-badge--admin      { background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA; }
+.eu-badge--user       { background: #DDF2E5; color: #1F6B45; border-color: #B7E0C7; }
+.eu-badge--protected  { background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA; }
+.eu-badge--self       { background: rgba(43, 92, 153, 0.12); color: #2B5C99; border-color: rgba(43, 92, 153, 0.35); }
+body.dark-theme .eu-badge--admin,
+body.dark-theme .eu-badge--protected { background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A; }
+body.dark-theme .eu-badge--user      { background: #123A28; color: #7FD3A5; border-color: #1F5A3E; }
+body.dark-theme .eu-badge--self      { background: rgba(156, 192, 240, 0.12); color: #9CC0F0; border-color: rgba(156, 192, 240, 0.35); }
+
+/* ---------- Sections ---------- */
+.eu-section {
+    padding-top: 16px;
+    margin-top: 16px;
+    border-top: 1px solid var(--border-color);
+}
+.eu-section__title {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0 0 12px;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.eu-section--danger { border-top-color: rgba(214, 69, 69, 0.35); }
+.eu-section--danger .eu-section__title { color: var(--danger, #D64545); }
+
+.eu-section__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+/* ---------- Inputs ---------- */
+.eu-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+body.dark-theme .eu-label { color: var(--gold-light); }
+
+.eu input[type=password],
+.eu select {
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    min-width: 200px;
+}
+.eu input[type=password]:focus,
+.eu select:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .eu input[type=password]:focus,
+body.dark-theme .eu select:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.eu input::placeholder { color: var(--text-light); }
+.eu .eu-grow { flex: 1; min-width: 220px; }
+.eu .eu-grow input[type=password] { width: 100%; }
+
+/* ---------- Buttons ---------- */
+.eu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s, background 0.15s;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.eu-btn:active { transform: scale(0.97); }
+.eu-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.eu-btn:disabled,
+.eu-btn.opacity-50 {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+    filter: none;
+}
+.eu-btn--gold {
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+}
+.eu-btn--gold:hover:not(:disabled) {
+    filter: brightness(1.07);
+    box-shadow: 0 4px 12px rgba(200,162,74,0.4);
+}
+.eu-btn--soft {
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    border-color: var(--border-color);
+}
+.eu-btn--soft:hover:not(:disabled) { background: var(--gold-soft); color: var(--text-primary); }
+.eu-btn--danger {
+    background: var(--danger, #D64545);
+    color: #fff;
+}
+.eu-btn--danger:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: 0 4px 12px rgba(214,69,69,0.35);
+}
+
+/* ---------- Hint text under buttons ---------- */
+.eu-hint {
+    font-size: 0.76rem;
+    line-height: 1.5;
+    font-weight: 500;
+}
+.eu-hint--info  { color: #2B5C99; }
+.eu-hint--danger { color: var(--danger, #D64545); }
+body.dark-theme .eu-hint--info { color: #9CC0F0; }
+
+/* ---------- Password hash display ---------- */
+.eu-hash {
+    font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 0.74rem;
+    color: var(--text-light);
+    word-break: break-all;
+    padding: 8px 10px;
+    background: var(--hover-bg);
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    margin-top: 8px;
+}
+.eu-hash-note {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin: 8px 0 0;
+    line-height: 1.5;
+}
+
+/* ---------- Action message ---------- */
+.eu-msg {
+    margin-top: 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    min-height: 1.2em;
+}
+.eu-msg.text-green-500 { color: var(--success, #3E9B6A) !important; }
+.eu-msg.text-red-500   { color: var(--danger, #D64545) !important; }
+.eu-msg.text-orange-500 { color: var(--warning, #C98A12) !important; }
+.eu-msg.text-blue-500  { color: #2B5C99 !important; }
+body.dark-theme .eu-msg.text-blue-500 { color: #9CC0F0 !important; }
+
+/* ---------- Error modal ---------- */
+.eu-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,8,4,.62);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 900;
+}
+.eu-modal__box {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 18px;
+    border-top: 4px solid var(--gold);
+    width: 100%;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.eu-modal__head {
+    flex-shrink: 0;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.eu-modal__head h3 {
+    font-size: 1.02rem;
+    margin: 0;
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+.eu-modal__x {
+    background: none;
+    border: 0;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--text-light);
+    cursor: pointer;
+    padding: 0 6px;
+    border-radius: 8px;
+}
+.eu-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.eu-modal__body {
+    padding: 16px 18px;
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+.eu-modal__body .eu-err-icon {
+    font-size: 1.6rem;
+    color: var(--danger, #D64545);
+    display: block;
+    margin-bottom: 6px;
+}
+.eu-modal__body p { margin: 0 0 8px; }
+.eu-modal__details {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.74rem;
+    color: var(--text-light);
+}
+.eu-modal__details strong { color: var(--text-secondary); }
+.eu-modal__foot {
+    flex-shrink: 0;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+    .eu-title { font-size: 1.6rem; }
+    .eu-card { padding: 16px 14px; }
+    .eu input[type=password],
+    .eu select { width: 100%; min-width: 0; }
+    .eu-grow { flex: 1 1 100%; min-width: 0; }
+    .eu-btn { width: 100%; }
+    .eu-modal { padding: 8px; }
+}
+</style>
+
+<div class="eu">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="eu-offline hidden">
+        {{ t("admin.offline_banner") }}
     </div>
 
-    <!-- Role Change -->
-    {% set role_locked = is_oxbee or is_self %}
-    <div class="border-t pt-4 mt-4">
-        <h3 class="font-semibold text-gray-700 mb-3">{{ t("admin.change_role") }}</h3>
-        <div class="flex flex-wrap gap-3 items-center">
-            <select id="roleSelect" class="border rounded-lg px-3 py-2 bg-white" {% if role_locked %}disabled{% endif %}>
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
-            </select>
-            <button id="updateRoleBtn"
-                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition {% if role_locked %}opacity-50 cursor-not-allowed{% endif %}"
-                    {% if role_locked %}disabled{% endif %}>
-                {{ t("admin.update_role") }}
-            </button>
-            {% if is_self %}
-            <span class="text-blue-500 text-sm">{{ t("admin.cant_own_role") }}</span>
-            {% elif is_oxbee %}
-            <span class="text-red-500 text-sm">🔒 Cannot modify system administrator</span>
-            {% endif %}
+    <!-- Header -->
+    <header class="eu-head">
+        <div>
+            <a href="/admin/users" class="eu-back">← {{ t("admin.back_users") }}</a>
+            <div class="eu-eyebrow">AMESS COSMETICS · ADMIN</div>
+            <h1 class="eu-title">{{ t("admin.edit_title") }}</h1>
+            <div class="eu-rule"></div>
         </div>
-    </div>
+    </header>
 
-    <!-- Password Reset -->
-    {% set password_locked = is_oxbee and not is_self %}
-    <div class="border-t pt-4 mt-4">
-        <h3 class="font-semibold text-gray-700 mb-3">{{ t("admin.reset_pwd") }}</h3>
-        <div class="flex flex-wrap gap-3 items-end">
-            <div class="flex-1 min-w-[200px]">
-                <label class="block text-sm text-gray-600 mb-1">{{ t("admin.new_pwd") }}</label>
-                <input type="password" id="newPassword" class="w-full border rounded-lg px-3 py-2"
-                       placeholder="{{ t('admin.new_pwd_ph') }}" {% if password_locked %}disabled{% endif %}>
+    <!-- Self-edit notice -->
+    {% if is_self %}
+    <div class="eu-notice">
+        👤 <strong>You are editing your own account.</strong>
+        You can change your password, but you cannot change your own role or delete yourself.
+    </div>
+    {% endif %}
+
+    <div class="eu-card">
+
+        <!-- User info -->
+        <div id="userInfo" class="eu-userinfo">
+            <div class="eu-userinfo__top">
+                <span class="eu-userinfo__label">{{ t("admin.user_label") }}</span>
+                <span id="userName" class="eu-userinfo__name"></span>
+                <span id="userRoleBadge" class="eu-badge"></span>
+                {% if is_oxbee %}
+                <span class="eu-badge eu-badge--protected">🔒 System Protected</span>
+                {% endif %}
+                {% if is_self %}
+                <span class="eu-badge eu-badge--self">👤 You</span>
+                {% endif %}
             </div>
-            <button id="resetPasswordBtn"
-                    class="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded-lg transition {% if password_locked %}opacity-50 cursor-not-allowed{% endif %}"
-                    {% if password_locked %}disabled{% endif %}>
-                {% if is_self %}{{ t("admin.reset_my_pwd") }}{% else %}{{ t("admin.reset_pwd_btn") }}{% endif %}
-            </button>
+            <p class="eu-userinfo__meta">{{ t("admin.joined") }} <span id="userCreated"></span></p>
+            <p class="eu-userinfo__meta">{{ t("admin.user_id_label") }} <span id="userIdDisplay"></span></p>
+        </div>
+
+        <!-- Role change -->
+        {% set role_locked = is_oxbee or is_self %}
+        <div class="eu-section">
+            <h3 class="eu-section__title">{{ t("admin.change_role") }}</h3>
+            <div class="eu-section__row">
+                <select id="roleSelect" {% if role_locked %}disabled{% endif %}>
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                </select>
+                <button id="updateRoleBtn"
+                        type="button"
+                        class="eu-btn eu-btn--gold {% if role_locked %}opacity-50{% endif %}"
+                        {% if role_locked %}disabled{% endif %}>
+                    {{ t("admin.update_role") }}
+                </button>
+                {% if is_self %}
+                <span class="eu-hint eu-hint--info">{{ t("admin.cant_own_role") }}</span>
+                {% elif is_oxbee %}
+                <span class="eu-hint eu-hint--danger">🔒 Cannot modify system administrator</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Password reset -->
+        {% set password_locked = is_oxbee and not is_self %}
+        <div class="eu-section">
+            <h3 class="eu-section__title">{{ t("admin.reset_pwd") }}</h3>
+            <div class="eu-section__row" style="align-items:flex-end;">
+                <div class="eu-grow">
+                    <label class="eu-label" for="newPassword">{{ t("admin.new_pwd") }}</label>
+                    <input type="password" id="newPassword"
+                           placeholder="{{ t('admin.new_pwd_ph') }}"
+                           autocomplete="new-password"
+                           {% if password_locked %}disabled{% endif %}>
+                </div>
+                <button id="resetPasswordBtn"
+                        type="button"
+                        class="eu-btn eu-btn--gold {% if password_locked %}opacity-50{% endif %}"
+                        {% if password_locked %}disabled{% endif %}>
+                    {% if is_self %}{{ t("admin.reset_my_pwd") }}{% else %}{{ t("admin.reset_pwd_btn") }}{% endif %}
+                </button>
+            </div>
             {% if is_self %}
-            <span class="text-blue-500 text-sm">{{ t("admin.you_saved_own_pwd") }}</span>
+            <p class="eu-hint eu-hint--info" style="margin-top:8px;">{{ t("admin.you_saved_own_pwd") }}</p>
             {% elif is_oxbee %}
-            <span class="text-red-500 text-sm">🔒 Cannot modify system administrator</span>
+            <p class="eu-hint eu-hint--danger" style="margin-top:8px;">🔒 Cannot modify system administrator</p>
             {% endif %}
         </div>
-    </div>
 
-    <!-- Password Hash (Admin Only) -->
-    <div class="border-t pt-4 mt-4">
-        <h3 class="font-semibold text-gray-700 mb-3">{{ t("admin.pwd_hash") }}</h3>
-        <div class="flex flex-wrap gap-3 items-center">
-            <button id="viewPasswordBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition">
-                {{ t("admin.show_hash") }}
-            </button>
-            <span id="passwordHashDisplay" class="text-xs text-gray-500 font-mono hidden break-all"></span>
+        <!-- Password hash -->
+        <div class="eu-section">
+            <h3 class="eu-section__title">{{ t("admin.pwd_hash") }}</h3>
+            <div class="eu-section__row">
+                <button id="viewPasswordBtn" type="button" class="eu-btn eu-btn--soft">
+                    {{ t("admin.show_hash") }}
+                </button>
+            </div>
+            <span id="passwordHashDisplay" class="eu-hash hidden"></span>
+            <p class="eu-hash-note">{{ t("admin.hash_warn") }}</p>
         </div>
-        <p class="text-xs text-gray-400 mt-2">{{ t("admin.hash_warn") }}</p>
-    </div>
 
-    <!-- Danger Zone -->
-    {% set delete_locked = is_oxbee or is_self %}
-    <div class="border-t pt-4 mt-4 border-red-200">
-        <h3 class="font-semibold text-red-600 mb-3">{{ t("admin.danger_zone") }}</h3>
-        <div class="flex flex-wrap gap-3 items-center">
-            <button id="deleteUserBtn"
-                    class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition {% if delete_locked %}opacity-50 cursor-not-allowed{% endif %}"
-                    {% if delete_locked %}disabled{% endif %}>
-                {{ t("admin.delete_user") }}
-            </button>
-            {% if is_self %}
-            <span class="text-blue-500 text-sm">{{ t("admin.cant_del_own") }}</span>
-            {% elif is_oxbee %}
-            <span class="text-red-500 text-sm">{{ t("admin.cant_del_admin") }}</span>
-            {% endif %}
+        <!-- Danger zone -->
+        {% set delete_locked = is_oxbee or is_self %}
+        <div class="eu-section eu-section--danger">
+            <h3 class="eu-section__title">⚠️ {{ t("admin.danger_zone") }}</h3>
+            <div class="eu-section__row">
+                <button id="deleteUserBtn"
+                        type="button"
+                        class="eu-btn eu-btn--danger {% if delete_locked %}opacity-50{% endif %}"
+                        {% if delete_locked %}disabled{% endif %}>
+                    {{ t("admin.delete_user") }}
+                </button>
+                {% if is_self %}
+                <span class="eu-hint eu-hint--info">{{ t("admin.cant_del_own") }}</span>
+                {% elif is_oxbee %}
+                <span class="eu-hint eu-hint--danger">{{ t("admin.cant_del_admin") }}</span>
+                {% endif %}
+            </div>
         </div>
+
+        <div id="actionMessage" class="eu-msg"></div>
     </div>
 
-    <div id="actionMessage" class="mt-4 text-sm"></div>
-</div>
-
-<!-- ========== ERROR MODAL ========== -->
-<div id="errorModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-96 max-w-lg p-6">
-        <div class="flex items-start gap-3">
-            <div class="text-3xl text-red-500">❌</div>
-            <div class="flex-1">
-                <h3 class="text-lg font-bold text-gray-800">{{ t("admin.cannot_delete") }}</h3>
-                <p id="errorModalMessage" class="text-sm text-gray-700 mt-1"></p>
-                <div id="errorModalDetails" class="text-xs text-gray-500 mt-2 border-t pt-2 hidden">
+    <!-- Error modal -->
+    <div id="errorModal" class="eu-modal hidden">
+        <div class="eu-modal__box">
+            <div class="eu-modal__head">
+                <h3>{{ t("admin.cannot_delete") }}</h3>
+                <button type="button" onclick="closeErrorModal()" class="eu-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div class="eu-modal__body">
+                <span class="eu-err-icon">❌</span>
+                <p id="errorModalMessage"></p>
+                <div id="errorModalDetails" class="eu-modal__details hidden">
                     <strong>Details:</strong> <span id="errorModalDetailsText"></span>
                 </div>
             </div>
+            <div class="eu-modal__foot">
+                <button type="button" onclick="closeErrorModal()" class="eu-btn eu-btn--soft">
+                    {{ t("admin.ok") }}
+                </button>
+            </div>
         </div>
-        <div class="flex justify-end mt-4">
-            <button onclick="closeErrorModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded">
-                {{ t("admin.ok") }}
-            </button>
-        </div>
+    </div>
+
+    <!-- Data attributes for JavaScript -->
+    <div id="editUserData"
+         data-user-id="{{ user_id }}"
+         data-is-oxbee="{{ 'true' if is_oxbee else 'false' }}"
+         data-is-self="{{ 'true' if is_self else 'false' }}">
     </div>
 </div>
 
-<!-- Data attributes for JavaScript -->
-<div id="editUserData"
-     data-user-id="{{ user_id }}"
-     data-is-oxbee="{{ 'true' if is_oxbee else 'false' }}"
-     data-is-self="{{ 'true' if is_self else 'false' }}">
-</div>
-
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('DOMContentLoaded', function () {
         console.log("DOM loaded – initializing Edit User with Dexie");
 
         // ---------- Offline banner ----------
         function updateOfflineBanner() {
             const banner = document.getElementById('offlineBanner');
-            if (!navigator.onLine) {
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
+            if (banner) {
+                if (!navigator.onLine) banner.classList.remove('hidden');
+                else banner.classList.add('hidden');
             }
             // Disable action buttons when offline — but keep the intrinsic
             // disabled state (is_oxbee / is_self) untouched. Only flip the
@@ -173,10 +606,10 @@
                 if (!btn) return;
                 if (!navigator.onLine && allowed) {
                     btn.disabled = true;
-                    btn.classList.add('opacity-50', 'cursor-not-allowed');
+                    btn.classList.add('opacity-50');
                 } else if (allowed) {
                     btn.disabled = false;
-                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                    btn.classList.remove('opacity-50');
                 }
                 // If not allowed, leave whatever the server rendered.
             });
@@ -198,19 +631,16 @@
                         return null;
                     }
                     return parsed.data;
-                } catch(e) { return null; }
+                } catch (e) { return null; }
             }
             try {
                 let cacheTable = db.cache || db.table('cache');
                 const entry = await cacheTable.get(key);
                 if (entry && entry.value) {
                     const age = Date.now() - (entry.timestamp || 0);
-                    if (age < CACHE_MAX_AGE_MS) {
-                        return entry.value;
-                    } else {
-                        await cacheTable.delete(key);
-                        return null;
-                    }
+                    if (age < CACHE_MAX_AGE_MS) return entry.value;
+                    await cacheTable.delete(key);
+                    return null;
                 }
                 return null;
             } catch (e) {
@@ -224,15 +654,13 @@
                         return null;
                     }
                     return parsed.data;
-                } catch(e2) { return null; }
+                } catch (e2) { return null; }
             }
         }
 
         async function putCacheEntry(key, value) {
             if (!db) {
-                try {
-                    localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
-                } catch(e) {}
+                try { localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() })); } catch (e) {}
                 return;
             }
             try {
@@ -241,13 +669,11 @@
                 console.log(`✅ Cache entry ${key} stored in Dexie`);
             } catch (e) {
                 console.warn('Dexie cache write failed, using localStorage fallback', e);
-                try {
-                    localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
-                } catch(e2) {}
+                try { localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() })); } catch (e2) {}
             }
         }
 
-        // Get data from data attributes
+        // Data attributes
         const userId  = parseInt(document.getElementById('editUserData').dataset.userId);
         const isOxbee = document.getElementById('editUserData').dataset.isOxbee === 'true';
         const isSelf  = document.getElementById('editUserData').dataset.isSelf  === 'true';
@@ -273,7 +699,9 @@
         function closeErrorModal() {
             document.getElementById('errorModal').classList.add('hidden');
         }
-        document.getElementById('errorModal').addEventListener('click', function(e) {
+        window.closeErrorModal = closeErrorModal;
+
+        document.getElementById('errorModal').addEventListener('click', function (e) {
             if (e.target === this) closeErrorModal();
         });
 
@@ -302,10 +730,7 @@
                 user = await getCacheEntry(USER_CACHE_KEY);
                 if (user) {
                     fromCache = true;
-                    const msg = document.getElementById('actionMessage');
-                    msg.textContent = '📦 Showing cached user data (offline)';
-                    msg.className = 'text-sm text-orange-500 mt-4';
-                    setTimeout(() => { msg.textContent = ''; }, 5000);
+                    showMessage('📦 Showing cached user data (offline)', 'orange');
                 }
             }
 
@@ -320,21 +745,24 @@
 
             document.getElementById('userName').textContent = user.username;
             document.getElementById('userIdDisplay').textContent = user.id;
-            document.getElementById('userCreated').textContent = user.created_at ? new Date(user.created_at).toLocaleString() : 'N/A';
+            document.getElementById('userCreated').textContent = user.created_at
+                ? new Date(user.created_at).toLocaleString()
+                : 'N/A';
 
             const badge = document.getElementById('userRoleBadge');
             if (user.role === 'admin') {
                 badge.textContent = 'Admin';
-                badge.className = 'px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800';
+                badge.className = 'eu-badge eu-badge--admin';
             } else {
                 badge.textContent = 'User';
-                badge.className = 'px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800';
+                badge.className = 'eu-badge eu-badge--user';
             }
             document.getElementById('roleSelect').value = user.role;
 
             if (fromCache) {
                 const note = document.createElement('p');
-                note.className = 'text-xs text-orange-400 mt-1';
+                note.className = 'eu-hash-note';
+                note.style.color = 'var(--warning, #C98A12)';
                 note.textContent = '⚠️ Data may be outdated (offline)';
                 document.getElementById('userInfo').appendChild(note);
             }
@@ -344,12 +772,12 @@
         function showMessage(msg, color) {
             const el = document.getElementById('actionMessage');
             el.textContent = msg;
-            el.className = `mt-4 text-sm text-${color}-500`;
+            el.className = `eu-msg text-${color}-500`;
             setTimeout(() => { el.textContent = ''; }, 5000);
         }
 
         // ---------- Update role ----------
-        document.getElementById('updateRoleBtn').addEventListener('click', async function() {
+        document.getElementById('updateRoleBtn').addEventListener('click', async function () {
             if (isSelf) {
                 showMessage('You cannot change your own role.', 'red');
                 return;
@@ -387,7 +815,7 @@
         });
 
         // ---------- Reset password ----------
-        document.getElementById('resetPasswordBtn').addEventListener('click', async function() {
+        document.getElementById('resetPasswordBtn').addEventListener('click', async function () {
             // Block only when editing oxbee from someone else's session.
             // Self-editing (including oxbee editing self) is allowed.
             if (isOxbee && !isSelf) {
@@ -434,7 +862,7 @@
         });
 
         // ---------- View password hash ----------
-        document.getElementById('viewPasswordBtn').addEventListener('click', async function() {
+        document.getElementById('viewPasswordBtn').addEventListener('click', async function () {
             const display = document.getElementById('passwordHashDisplay');
             if (display.classList.contains('hidden')) {
                 if (!navigator.onLine) {
@@ -457,7 +885,7 @@
         });
 
         // ---------- Delete user ----------
-        document.getElementById('deleteUserBtn').addEventListener('click', async function() {
+        document.getElementById('deleteUserBtn').addEventListener('click', async function () {
             if (isSelf) {
                 showMessage('You cannot delete your own account.', 'red');
                 return;
@@ -480,9 +908,7 @@
                 if (data.success) {
                     showMessage('✅ User deleted successfully!', 'green');
                     await putCacheEntry(USER_CACHE_KEY, null);
-                    setTimeout(() => {
-                        window.location.href = '/admin/users';
-                    }, 1000);
+                    setTimeout(() => { window.location.href = '/admin/users'; }, 1000);
                 } else {
                     showErrorModal('Cannot delete user', data.error || 'Unknown error');
                 }
@@ -492,7 +918,7 @@
         });
 
         // ---------- Enter key on password field triggers reset ----------
-        document.getElementById('newPassword').addEventListener('keypress', function(e) {
+        document.getElementById('newPassword').addEventListener('keypress', function (e) {
             if (e.key === 'Enter') {
                 document.getElementById('resetPasswordBtn').click();
             }
@@ -503,7 +929,7 @@
         loadUser();
 
         // Refresh when back online
-        window.addEventListener('online', function() {
+        window.addEventListener('online', function () {
             loadUser();
         });
     });

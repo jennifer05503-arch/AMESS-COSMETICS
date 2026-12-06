@@ -2,229 +2,864 @@
 
 {% block content %}
 {% set CURRENCY = settings.currency_symbol if settings else '₵' %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("claims.offline_banner") }}
-</div>
-
-<!-- Header -->
-<div class="flex flex-wrap justify-between items-center gap-3 mb-6">
-    <div>
-        <h1 class="text-2xl md:text-3xl font-bold text-red-600">{{ t("claims.title") }}</h1>
-        <p class="text-gray-500 text-sm">{{ t("claims.subtitle") }}</p>
-    </div>
-    <button id="newClaimBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 text-sm md:text-base">
-        <i class="fas fa-plus"></i> {{ t("claims.new_icon") }}
-    </button>
-</div>
-
-<!-- Search & Filter -->
-<div class="bg-white rounded-xl shadow-md p-4 mb-6">
-    <div class="flex flex-wrap gap-4 items-end">
-        <div class="flex-1 min-w-[200px]">
-            <label class="block text-sm font-medium text-gray-700">{{ t("claims.search_label_v2") }}</label>
-            <input type="text" id="searchInput" placeholder="{{ t('claims.search_ph_v2') }}" 
-                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-        </div>
-        <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("claims.status_filter") }}</label>
-            <select id="statusFilter" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                <option value="all">{{ t("claims.opt_all") }}</option>
-                <option value="active">{{ t("claims.opt_active") }}</option>
-                <option value="resolved">{{ t("claims.opt_resolved") }}</option>
-            </select>
-        </div>
-        <button id="applyFilterBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm">{{ t("claims.apply_filter") }}</button>
-        <button id="clearFilterBtn" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded-lg text-sm">{{ t("claims.clear") }}</button>
-        <button id="refreshBtn" class="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg text-sm">{{ t("claims.refresh") }}</button>
-    </div>
-</div>
-
-<!-- Claims Summary -->
-<div id="claimsSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 text-center border border-gray-100">
-        <p class="text-xs text-gray-500">{{ t("claims.stat_total") }}</p>
-        <p id="totalClaims" class="text-xl md:text-2xl font-bold text-gray-800">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 text-center border border-gray-100">
-        <p class="text-xs text-gray-500">{{ t("claims.stat_active_v2") }}</p>
-        <p id="activeClaims" class="text-xl md:text-2xl font-bold text-red-600">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 text-center border border-gray-100">
-        <p class="text-xs text-gray-500">{{ t("claims.stat_resolved") }}</p>
-        <p id="resolvedClaims" class="text-xl md:text-2xl font-bold text-green-600">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-3 md:p-4 text-center border border-gray-100">
-        <p class="text-xs text-gray-500">{{ t("claims.stat_items") }}</p>
-        <p id="totalItemsClaimed" class="text-xl md:text-2xl font-bold text-purple-600">0</p>
-    </div>
-</div>
-
-<!-- Claims List -->
-<div id="claimsList" class="space-y-3 md:space-y-4">
-    <div class="text-center text-gray-400 py-8">{{ t("claims.loading_v2") }}</div>
-</div>
-
-<!-- ===== MODAL: NEW CLAIM ===== -->
-<div id="claimModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div class="sticky top-0 bg-white p-4 border-b flex justify-between items-center">
-            <h3 class="text-xl font-bold" id="claimModalTitle">{{ t("claims.modal_new") }}</h3>
-            <button onclick="closeClaimModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div class="p-4 space-y-4">
-            <!-- Search Product -->
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("claims.search_product") }}</label>
-                <div class="relative">
-                    <input type="text" id="claimProductSearch" placeholder="{{ t('claims.search_product_ph_v2') }}" 
-                           class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                    <div id="claimSearchResults" class="absolute z-10 w-full bg-white border rounded-lg shadow-lg hidden max-h-60 overflow-y-auto"></div>
-                </div>
-            </div>
-            
-            <!-- Selected Product -->
-            <div id="selectedProductDisplay" class="hidden bg-blue-50 p-3 rounded-lg">
-                <div class="flex justify-between items-start">
-                    <div>
-                        <p class="font-bold text-indigo-700" id="selectedProductName"></p>
-                        <p class="text-sm text-gray-600" id="selectedProductDetails"></p>
-                        <p class="text-sm text-gray-500">Available Stock: <span id="selectedProductStock">0</span></p>
-                    </div>
-                    <button onclick="clearSelectedProduct()" class="text-red-500 hover:text-red-700">✕</button>
-                </div>
-            </div>
-            
-            <!-- Batch Selection -->
-            <div id="batchSelectionContainer" class="hidden">
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("claims.select_batch") }}</label>
-                <select id="claimBatchSelect" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                    <option value="">{{ t("claims.select_batch_ph_v2") }}</option>
-                </select>
-                <div id="batchInfoDisplay" class="mt-2 text-sm text-gray-500 hidden"></div>
-            </div>
-            
-            <!-- Issue Details -->
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("claims.issue_type") }}</label>
-                <select id="claimIssueType" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                    <option value="Damaged">{{ t("claims.issue_damaged") }}</option>
-                    <option value="Faulty">{{ t("claims.issue_faulty") }}</option>
-                    <option value="Expired">{{ t("claims.issue_expired") }}</option>
-                    <option value="Wrong Item">{{ t("claims.issue_wrong") }}</option>
-                    <option value="Quality Issue">{{ t("claims.issue_quality") }}</option>
-                    <option value="Other">{{ t("claims.issue_other") }}</option>
-                </select>
-            </div>
-            
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("claims.qty_label") }}</label>
-                <input type="number" id="claimQuantity" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" min="1" placeholder="{{ t('claims.qty_ph') }}">
-                <p class="text-xs text-gray-500 mt-1">{{ t("claims.qty_note_v2") }}</p>
-            </div>
-            
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("claims.desc_label") }}</label>
-                <textarea id="claimDescription" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" rows="3" placeholder="{{ t('claims.desc_ph_v2') }}"></textarea>
-            </div>
-
-            <!-- Stock Impact Preview -->
-            <div id="stockImpact" class="hidden bg-yellow-50 p-3 rounded-lg border border-yellow-200">
-                <p class="text-sm font-medium text-yellow-800">{{ t("claims.stock_impact_v2") }}</p>
-                <div class="grid grid-cols-2 gap-2 mt-2 text-sm">
-                    <div>
-                        <span class="text-gray-600">{{ t("claims.stock_current_v2") }}</span>
-                        <span id="currentStockDisplay" class="font-bold">0</span>
-                    </div>
-                    <div>
-                        <span class="text-gray-600">{{ t("claims.stock_after") }}</span>
-                        <span id="afterStockDisplay" class="font-bold text-red-600">0</span>
-                    </div>
-                </div>
-                <p class="text-xs text-yellow-600 mt-1">{{ t("claims.stock_hint") }}</p>
-            </div>
-        </div>
-        <div class="sticky bottom-0 bg-white p-4 border-t flex justify-end gap-3">
-            <button onclick="closeClaimModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded-lg">{{ t("claims.cancel") }}</button>
-            <button id="saveClaimBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg">{{ t("claims.save") }}</button>
-        </div>
-    </div>
-</div>
-
-<!-- ===== MODAL: VIEW CLAIM ===== -->
-<div id="viewClaimModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div class="sticky top-0 bg-white p-4 border-b flex justify-between items-center">
-            <h3 class="text-xl font-bold" id="viewClaimTitle">{{ t("claims.modal_details") }}</h3>
-            <button onclick="closeViewClaimModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div id="viewClaimContent" class="p-4 space-y-4">
-            <!-- dynamically loaded -->
-        </div>
-        <div class="sticky bottom-0 bg-white p-4 border-t flex justify-end gap-3">
-            <button onclick="closeViewClaimModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded-lg">{{ t("claims.close") }}</button>
-        </div>
-    </div>
-</div>
-
 <style>
-    .stock-breakdown {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 0.25rem;
-    }
-    .stock-item {
-        padding: 0.125rem 0.25rem;
-        border-radius: 0.25rem;
-        text-align: center;
-        font-size: 0.65rem;
-    }
-    .stock-total { background: #f3f4f6; }
-    .stock-sold { background: #dbeafe; }
-    .stock-physical { background: #e0e7ff; }
-    .stock-claimed { background: #fee2e2; }
-    .stock-good { background: #d1fae5; }
-    
-    @media (max-width: 640px) {
-        .stock-breakdown {
-            grid-template-columns: repeat(2, 1fr);
-        }
-    }
-    
-    .claim-card {
-        transition: all 0.2s ease;
-    }
-    .claim-card:hover {
-        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-    }
-    .claim-card .claim-header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.5rem;
-    }
-    .claim-card .claim-actions {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-    }
-    .claim-card .claim-actions button {
-        white-space: nowrap;
-        font-size: 0.7rem;
-        padding: 0.15rem 0.5rem;
-    }
-    
-    @media (min-width: 768px) {
-        .claim-card .claim-actions {
-            flex-direction: row;
-            flex-wrap: wrap;
-        }
-        .claim-card .claim-actions button {
-            font-size: 0.75rem;
-            padding: 0.25rem 0.75rem;
-        }
-    }
+/* ============================================================
+   AMESS COSMETICS — Claims (scoped under .cl)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.cl { max-width: 1400px; margin: 0 auto; }
+.cl .hidden { display: none !important; }
+
+/* ---------- Offline banner ---------- */
+.cl-offline {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+    border: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    background: #FBE0E0;
+    color: #8F2A2A;
+    font-weight: 500;
+}
+body.dark-theme .cl-offline {
+    background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5;
+}
+
+/* ---------- Header ---------- */
+.cl-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.cl-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+body.dark-theme .cl-eyebrow { color: var(--gold-light); }
+.cl-title {
+    font-family: var(--font-display) !important;
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.cl-title .cl-attention-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--app-font-family);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #FBE0E0;
+    color: #8F2A2A;
+    border: 1px solid #F0BABA;
+}
+body.dark-theme .cl-title .cl-attention-chip {
+    background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A;
+}
+.cl-rule {
+    height: 2px; width: 64px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin-top: 8px;
+}
+.cl-sub {
+    font-size: 0.82rem;
+    color: var(--text-light);
+    margin: 6px 0 0;
+}
+
+/* ---------- Buttons ---------- */
+.cl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s, background 0.15s;
+    line-height: 1.2;
+}
+.cl-btn:active { transform: scale(0.97); }
+.cl-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.cl-btn--sm { padding: 7px 12px; font-size: 0.8rem; }
+.cl-btn--xs { padding: 5px 10px; font-size: 0.74rem; }
+.cl-btn--gold {
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+}
+.cl-btn--gold:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 4px 12px rgba(200,162,74,0.4);
+}
+.cl-btn--soft {
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    border-color: var(--border-color);
+}
+.cl-btn--soft:hover { background: var(--gold-soft); color: var(--text-primary); }
+
+/* ---------- Panel (search + filter card) ---------- */
+.cl-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    padding: 14px 16px;
+    margin-bottom: 16px;
+}
+.cl-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+.cl-field { min-width: 160px; flex: 1 1 220px; }
+.cl-field--tight { flex: 0 0 auto; min-width: 150px; }
+.cl-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+body.dark-theme .cl-label { color: var(--gold-light); }
+
+.cl input[type=text],
+.cl input[type=number],
+.cl select,
+.cl textarea {
+    width: 100%;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.cl input:focus,
+.cl select:focus,
+.cl textarea:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .cl input:focus,
+body.dark-theme .cl select:focus,
+body.dark-theme .cl textarea:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.cl input::placeholder,
+.cl textarea::placeholder { color: var(--text-light); }
+.cl textarea { resize: vertical; min-height: 72px; }
+
+/* ---------- KPI strip ---------- */
+.cl-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+}
+.cl-kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 3px solid var(--gold);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    text-align: center;
+    min-width: 0;
+}
+.cl-kpi--active   { border-top-color: var(--danger, #D64545); }
+.cl-kpi--resolved { border-top-color: var(--success, #3E9B6A); }
+.cl-kpi--items    { border-top-color: #6B3A7D; }
+body.dark-theme .cl-kpi--items { border-top-color: #D9B3E8; }
+.cl-kpi__label {
+    font-size: 0.64rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 600;
+    margin: 0 0 4px;
+}
+.cl-kpi__value {
+    font-family: var(--font-display);
+    font-size: 1.55rem;
+    font-weight: 700;
+    margin: 0;
+    line-height: 1.15;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+.cl-kpi--active .cl-kpi__value   { color: var(--danger, #D64545); }
+.cl-kpi--resolved .cl-kpi__value { color: var(--success, #3E9B6A); }
+.cl-kpi--items .cl-kpi__value    { color: #6B3A7D; }
+body.dark-theme .cl-kpi--items .cl-kpi__value { color: #D9B3E8; }
+
+/* ---------- Claims list ---------- */
+.cl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* ---------- Claim card ---------- */
+.cl-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--danger, #D64545);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    transition: box-shadow 0.15s, transform 0.1s;
+}
+.cl-card:hover { box-shadow: 0 4px 14px rgba(60, 44, 10, 0.12); }
+.cl-card.cl-card--resolved { border-left-color: var(--success, #3E9B6A); }
+body.dark-theme .cl-card:hover {
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4), 0 0 0 1px rgba(200,162,74,0.15);
+}
+
+.cl-card__top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+}
+.cl-card__info { flex: 1; min-width: 0; }
+.cl-card__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.cl-card__name {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+    margin: 0;
+    line-height: 1.25;
+}
+.cl-card__meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin: 2px 0;
+    line-height: 1.5;
+}
+.cl-card__meta strong { color: var(--text-primary); font-weight: 700; }
+.cl-card__desc {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin: 6px 0 0;
+    line-height: 1.5;
+}
+.cl-card__date {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin: 6px 0 0;
+    letter-spacing: 0.01em;
+}
+
+/* Actions column */
+.cl-card__acts {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+}
+@media (min-width: 768px) {
+    .cl-card__acts { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Action buttons — semantic colours preserved */
+.cl-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 5px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter 0.15s, box-shadow 0.15s;
+    line-height: 1.2;
+}
+.cl-act:hover { filter: brightness(1.08); }
+.cl-act--view    { background: #2B5C99; color: #fff; }
+.cl-act--resolve { background: var(--success, #3E9B6A); color: #fff; }
+.cl-act--edit    { background: var(--warning, #C98A12); color: #fff; }
+.cl-act--delete  { background: var(--danger, #D64545); color: #fff; }
+.cl-act--done    {
+    background: rgba(62, 155, 106, 0.12);
+    color: var(--success, #3E9B6A);
+    border-color: rgba(62, 155, 106, 0.3);
+    cursor: default;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    border-radius: 8px;
+    text-align: center;
+}
+body.dark-theme .cl-act--done {
+    background: rgba(127,211,165,0.12);
+    color: #7FD3A5;
+    border-color: rgba(127,211,165,0.3);
+}
+
+/* ---------- Stock breakdown ---------- */
+.stock-breakdown {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    margin-top: 8px;
+}
+@media (max-width: 640px) {
+    .stock-breakdown { grid-template-columns: repeat(2, 1fr); }
+}
+.stock-item {
+    padding: 6px 8px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 0.68rem;
+    line-height: 1.3;
+}
+.stock-item p { margin: 2px 0 0; font-family: var(--font-display); font-size: 0.95rem; }
+.stock-total    { background: rgba(200, 162, 74, 0.08); }
+.stock-sold     { background: rgba(43, 92, 153, 0.10); }
+.stock-physical { background: rgba(165, 180, 252, 0.15); }
+.stock-claimed  { background: rgba(214, 69, 69, 0.10); }
+.stock-good     { background: rgba(62, 155, 106, 0.10); }
+body.dark-theme .stock-total    { background: rgba(230, 200, 120, 0.10); }
+body.dark-theme .stock-sold     { background: rgba(156, 192, 240, 0.10); }
+body.dark-theme .stock-physical { background: rgba(165, 180, 252, 0.12); }
+body.dark-theme .stock-claimed  { background: rgba(242, 165, 165, 0.10); }
+body.dark-theme .stock-good     { background: rgba(127, 211, 165, 0.10); }
+
+.cl-stock-note {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin-top: 5px;
+    letter-spacing: 0.01em;
+}
+
+/* ---------- Empty / loading ---------- */
+.cl-empty {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.86rem;
+    padding: 28px 12px;
+    line-height: 1.6;
+}
+.cl-empty--err { color: var(--danger, #D64545); }
+
+/* ---------- Modals ---------- */
+.cl-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,8,4,.62);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 900;
+}
+.cl-modal__box {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 18px;
+    border-top: 4px solid var(--gold);
+    width: 100%;
+    max-width: 680px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.cl-modal__head {
+    flex-shrink: 0;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.cl-modal__head h3 {
+    font-size: 1.02rem;
+    margin: 0;
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+.cl-modal__x {
+    background: none;
+    border: 0;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--text-light);
+    cursor: pointer;
+    padding: 0 6px;
+    border-radius: 8px;
+}
+.cl-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.cl-modal__body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.cl-modal__foot {
+    flex-shrink: 0;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Selected product card inside new-claim modal */
+.cl-selected {
+    background: rgba(200, 162, 74, 0.08);
+    border: 1px solid rgba(200, 162, 74, 0.28);
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+body.dark-theme .cl-selected {
+    background: rgba(230,200,120,0.08);
+    border-color: rgba(230,200,120,0.28);
+}
+.cl-selected__title {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    margin: 0 0 2px;
+}
+.cl-selected__meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+/* Search results dropdown */
+.cl-dropdown {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(60, 44, 10, 0.18);
+    max-height: 240px;
+    overflow-y: auto;
+}
+body.dark-theme .cl-dropdown { box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+.cl-dropdown__row {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border-color);
+    cursor: pointer;
+    transition: background 0.12s;
+}
+.cl-dropdown__row:last-child { border-bottom: 0; }
+.cl-dropdown__row:hover { background: var(--gold-soft); }
+.cl-dropdown__name {
+    font-weight: 700;
+    color: var(--text-primary);
+    font-size: 0.86rem;
+    font-family: var(--font-display);
+}
+.cl-dropdown__meta {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin-top: 2px;
+}
+
+/* Batch info line */
+.cl-batch-info {
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    background: var(--hover-bg);
+    border-radius: 8px;
+    padding: 8px 11px;
+    line-height: 1.5;
+}
+.cl-batch-info strong { color: var(--text-primary); font-weight: 700; }
+
+/* Stock impact preview */
+.cl-impact {
+    background: rgba(217, 162, 27, 0.10);
+    border: 1px solid rgba(217, 162, 27, 0.32);
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+body.dark-theme .cl-impact {
+    background: rgba(230,200,120,0.08);
+    border-color: rgba(230,200,120,0.28);
+}
+.cl-impact__title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--warning, #C98A12);
+    margin: 0 0 6px;
+    letter-spacing: 0.01em;
+}
+body.dark-theme .cl-impact__title { color: #E6C878; }
+.cl-impact__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    font-size: 0.82rem;
+}
+.cl-impact__grid span { color: var(--text-secondary); }
+.cl-impact__grid strong { color: var(--text-primary); }
+.cl-impact__grid .cl-impact__after { color: var(--danger, #D64545); }
+.cl-impact__hint {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    margin: 6px 0 0;
+}
+
+/* View claim detail grid */
+.cl-detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+@media (max-width: 480px) { .cl-detail-grid { grid-template-columns: 1fr; } }
+.cl-detail-cell {
+    background: var(--hover-bg);
+    border-radius: 10px;
+    padding: 9px 12px;
+}
+.cl-detail-cell__label {
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    margin: 0 0 3px;
+}
+.cl-detail-cell__value {
+    font-size: 0.86rem;
+    color: var(--text-primary);
+    margin: 0;
+    font-weight: 600;
+}
+.cl-detail-cell__value--accent {
+    color: var(--danger, #D64545);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+.cl-note {
+    background: rgba(200, 162, 74, 0.08);
+    border: 1px solid rgba(200, 162, 74, 0.28);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.78rem;
+    color: var(--gold-deep);
+    line-height: 1.55;
+}
+body.dark-theme .cl-note {
+    background: rgba(230,200,120,0.08);
+    border-color: rgba(230,200,120,0.28);
+    color: var(--gold-light);
+}
+
+/* ---------- Badges (status / issue) ---------- */
+.cl-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+.cl-badge--active {
+    background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA;
+}
+.cl-badge--resolved {
+    background: #DDF2E5; color: #1F6B45; border-color: #B7E0C7;
+}
+.cl-badge--damaged  { background: #FCE4CE; color: #8A4815; border-color: #F0C9A4; }
+.cl-badge--faulty   { background: #FBE0E0; color: #8F2A2A; border-color: #F0BABA; }
+.cl-badge--expired  { background: #F6EBCB; color: #7A5F1F; border-color: #E9D69A; }
+.cl-badge--wrong    { background: #E1EBF8; color: #2B5C99; border-color: #BFD3EE; }
+.cl-badge--quality  { background: #EFE3F3; color: #6B3A7D; border-color: #DBC3E4; }
+.cl-badge--other    { background: var(--hover-bg); color: var(--text-secondary); border-color: var(--border-color); }
+body.dark-theme .cl-badge--active,
+body.dark-theme .cl-badge--faulty { background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A; }
+body.dark-theme .cl-badge--resolved { background: #123A28; color: #7FD3A5; border-color: #1F5A3E; }
+body.dark-theme .cl-badge--damaged  { background: #3A2F14; color: #E6C878; border-color: #5A4820; }
+body.dark-theme .cl-badge--expired  { background: #3A2F14; color: #E6C878; border-color: #5A4820; }
+body.dark-theme .cl-badge--wrong    { background: #17304F; color: #9CC0F0; border-color: #264A78; }
+body.dark-theme .cl-badge--quality  { background: #35223F; color: #D9B3E8; border-color: #4F3360; }
+
+/* ---------- Dark-mode text-colour safety net ----------
+   The JS-injected HTML uses some Tailwind utility colour
+   classes (text-indigo-700, text-green-600, etc.). Map
+   them to warm equivalents when in dark mode.               */
+body.dark-theme .cl .text-indigo-700 { color: #E6C878 !important; }
+body.dark-theme .cl .text-indigo-600 { color: #E6C878 !important; }
+body.dark-theme .cl .text-green-600  { color: #7FD3A5 !important; }
+body.dark-theme .cl .text-green-800  { color: #7FD3A5 !important; }
+body.dark-theme .cl .text-blue-600   { color: #9CC0F0 !important; }
+body.dark-theme .cl .text-blue-700   { color: #9CC0F0 !important; }
+body.dark-theme .cl .text-blue-800   { color: #9CC0F0 !important; }
+body.dark-theme .cl .text-red-600    { color: #F2A5A5 !important; }
+body.dark-theme .cl .text-red-800    { color: #F2A5A5 !important; }
+body.dark-theme .cl .text-purple-600 { color: #D9B3E8 !important; }
+body.dark-theme .cl .text-purple-800 { color: #D9B3E8 !important; }
+body.dark-theme .cl .text-orange-500 { color: #E6C878 !important; }
+body.dark-theme .cl .text-yellow-600 { color: #C8A24A !important; }
+body.dark-theme .cl .text-yellow-800 { color: #E6C878 !important; }
+
+/* bg-* safety net for JS-injected Tailwind utilities */
+body.dark-theme .cl .bg-gray-50 { background: #1A150E !important; }
+body.dark-theme .cl .bg-blue-50 { background: #17304F !important; }
+body.dark-theme .cl .bg-yellow-50 { background: #3A2F14 !important; }
+
+/* ---------- Scrollbar ---------- */
+.cl-modal__body::-webkit-scrollbar,
+.cl-dropdown::-webkit-scrollbar { width: 7px; }
+.cl-modal__body::-webkit-scrollbar-track,
+.cl-dropdown::-webkit-scrollbar-track { background: var(--hover-bg); border-radius: 10px; }
+.cl-modal__body::-webkit-scrollbar-thumb,
+.cl-dropdown::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+body.dark-theme .cl-modal__body::-webkit-scrollbar-thumb,
+body.dark-theme .cl-dropdown::-webkit-scrollbar-thumb { background: #4A4232; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+    .cl-title { font-size: 1.6rem; }
+    .cl-panel { padding: 12px; }
+    .cl-kpi__value { font-size: 1.25rem; }
+    .cl-field { flex: 1 1 100%; min-width: 0; }
+    .cl-modal { padding: 8px; }
+}
 </style>
+
+<div class="cl">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="cl-offline hidden">
+        {{ t("claims.offline_banner") }}
+    </div>
+
+    <!-- Header -->
+    <header class="cl-head">
+        <div>
+            <div class="cl-eyebrow">AMESS COSMETICS</div>
+            <h1 class="cl-title">
+                {{ t("claims.title") }}
+                <span class="cl-attention-chip">⚠️ Attention</span>
+            </h1>
+            <div class="cl-rule"></div>
+            <p class="cl-sub">{{ t("claims.subtitle") }}</p>
+        </div>
+        <button id="newClaimBtn" class="cl-btn cl-btn--gold">
+            <i class="fas fa-plus"></i> {{ t("claims.new_icon") }}
+        </button>
+    </header>
+
+    <!-- Search & Filter panel -->
+    <section class="cl-panel">
+        <div class="cl-filter-row">
+            <div class="cl-field">
+                <label class="cl-label" for="searchInput">{{ t("claims.search_label_v2") }}</label>
+                <input type="text" id="searchInput" placeholder="{{ t('claims.search_ph_v2') }}" autocomplete="off">
+            </div>
+            <div class="cl-field cl-field--tight">
+                <label class="cl-label" for="statusFilter">{{ t("claims.status_filter") }}</label>
+                <select id="statusFilter">
+                    <option value="all">{{ t("claims.opt_all") }}</option>
+                    <option value="active">{{ t("claims.opt_active") }}</option>
+                    <option value="resolved">{{ t("claims.opt_resolved") }}</option>
+                </select>
+            </div>
+            <button id="applyFilterBtn" class="cl-btn cl-btn--gold cl-btn--sm">{{ t("claims.apply_filter") }}</button>
+            <button id="clearFilterBtn" class="cl-btn cl-btn--soft cl-btn--sm">{{ t("claims.clear") }}</button>
+            <button id="refreshBtn" class="cl-btn cl-btn--soft cl-btn--sm">{{ t("claims.refresh") }}</button>
+        </div>
+    </section>
+
+    <!-- Summary KPI strip -->
+    <div id="claimsSummary" class="cl-kpis">
+        <div class="cl-kpi">
+            <p class="cl-kpi__label">{{ t("claims.stat_total") }}</p>
+            <p id="totalClaims" class="cl-kpi__value">0</p>
+        </div>
+        <div class="cl-kpi cl-kpi--active">
+            <p class="cl-kpi__label">{{ t("claims.stat_active_v2") }}</p>
+            <p id="activeClaims" class="cl-kpi__value">0</p>
+        </div>
+        <div class="cl-kpi cl-kpi--resolved">
+            <p class="cl-kpi__label">{{ t("claims.stat_resolved") }}</p>
+            <p id="resolvedClaims" class="cl-kpi__value">0</p>
+        </div>
+        <div class="cl-kpi cl-kpi--items">
+            <p class="cl-kpi__label">{{ t("claims.stat_items") }}</p>
+            <p id="totalItemsClaimed" class="cl-kpi__value">0</p>
+        </div>
+    </div>
+
+    <!-- Claims list -->
+    <div id="claimsList" class="cl-list">
+        <div class="cl-empty">{{ t("claims.loading_v2") }}</div>
+    </div>
+
+    <!-- ===== MODAL: NEW CLAIM ===== -->
+    <div id="claimModal" class="cl-modal hidden">
+        <div class="cl-modal__box">
+            <div class="cl-modal__head">
+                <h3 id="claimModalTitle">{{ t("claims.modal_new") }}</h3>
+                <button type="button" onclick="closeClaimModal()" class="cl-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div class="cl-modal__body">
+
+                <!-- Search product -->
+                <div>
+                    <label class="cl-label" for="claimProductSearch">{{ t("claims.search_product") }}</label>
+                    <div style="position:relative;">
+                        <input type="text" id="claimProductSearch" placeholder="{{ t('claims.search_product_ph_v2') }}" autocomplete="off">
+                        <div id="claimSearchResults" class="cl-dropdown hidden"></div>
+                    </div>
+                </div>
+
+                <!-- Selected product -->
+                <div id="selectedProductDisplay" class="cl-selected hidden">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+                        <div style="flex:1; min-width:0;">
+                            <p class="cl-selected__title" id="selectedProductName"></p>
+                            <p class="cl-selected__meta" id="selectedProductDetails"></p>
+                            <p class="cl-selected__meta">Available Stock: <strong id="selectedProductStock">0</strong></p>
+                        </div>
+                        <button type="button" onclick="clearSelectedProduct()" class="cl-modal__x" style="font-size:1.2rem; padding:0 6px;" aria-label="Clear">✕</button>
+                    </div>
+                </div>
+
+                <!-- Batch selection -->
+                <div id="batchSelectionContainer" class="hidden">
+                    <label class="cl-label" for="claimBatchSelect">{{ t("claims.select_batch") }}</label>
+                    <select id="claimBatchSelect">
+                        <option value="">{{ t("claims.select_batch_ph_v2") }}</option>
+                    </select>
+                    <div id="batchInfoDisplay" class="cl-batch-info hidden"></div>
+                </div>
+
+                <!-- Issue type -->
+                <div>
+                    <label class="cl-label" for="claimIssueType">{{ t("claims.issue_type") }}</label>
+                    <select id="claimIssueType">
+                        <option value="Damaged">{{ t("claims.issue_damaged") }}</option>
+                        <option value="Faulty">{{ t("claims.issue_faulty") }}</option>
+                        <option value="Expired">{{ t("claims.issue_expired") }}</option>
+                        <option value="Wrong Item">{{ t("claims.issue_wrong") }}</option>
+                        <option value="Quality Issue">{{ t("claims.issue_quality") }}</option>
+                        <option value="Other">{{ t("claims.issue_other") }}</option>
+                    </select>
+                </div>
+
+                <!-- Quantity -->
+                <div>
+                    <label class="cl-label" for="claimQuantity">{{ t("claims.qty_label") }}</label>
+                    <input type="number" id="claimQuantity" min="1" placeholder="{{ t('claims.qty_ph') }}">
+                    <p style="font-size:0.72rem; color: var(--text-light); margin-top:5px;">{{ t("claims.qty_note_v2") }}</p>
+                </div>
+
+                <!-- Description -->
+                <div>
+                    <label class="cl-label" for="claimDescription">{{ t("claims.desc_label") }}</label>
+                    <textarea id="claimDescription" rows="3" placeholder="{{ t('claims.desc_ph_v2') }}"></textarea>
+                </div>
+
+                <!-- Stock impact preview -->
+                <div id="stockImpact" class="cl-impact hidden">
+                    <p class="cl-impact__title">{{ t("claims.stock_impact_v2") }}</p>
+                    <div class="cl-impact__grid">
+                        <div>
+                            <span>{{ t("claims.stock_current_v2") }}</span>
+                            <strong id="currentStockDisplay">0</strong>
+                        </div>
+                        <div>
+                            <span>{{ t("claims.stock_after") }}</span>
+                            <strong id="afterStockDisplay" class="cl-impact__after">0</strong>
+                        </div>
+                    </div>
+                    <p class="cl-impact__hint">{{ t("claims.stock_hint") }}</p>
+                </div>
+
+            </div>
+            <div class="cl-modal__foot">
+                <button type="button" onclick="closeClaimModal()" class="cl-btn cl-btn--soft">{{ t("claims.cancel") }}</button>
+                <button type="button" id="saveClaimBtn" class="cl-btn cl-btn--gold">{{ t("claims.save") }}</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL: VIEW CLAIM ===== -->
+    <div id="viewClaimModal" class="cl-modal hidden">
+        <div class="cl-modal__box">
+            <div class="cl-modal__head">
+                <h3 id="viewClaimTitle">{{ t("claims.modal_details") }}</h3>
+                <button type="button" onclick="closeViewClaimModal()" class="cl-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div id="viewClaimContent" class="cl-modal__body">
+                <!-- dynamically loaded -->
+            </div>
+            <div class="cl-modal__foot">
+                <button type="button" onclick="closeViewClaimModal()" class="cl-btn cl-btn--soft">{{ t("claims.close") }}</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -236,29 +871,20 @@
         // ---------- Offline banner ----------
         function updateOfflineBanner() {
             const banner = document.getElementById('offlineBanner');
-            if (!navigator.onLine) {
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
-            }
+            if (!banner) return;
+            if (!navigator.onLine) banner.classList.remove('hidden');
+            else banner.classList.add('hidden');
         }
         window.addEventListener('online', updateOfflineBanner);
         window.addEventListener('offline', updateOfflineBanner);
 
-        // ========== DEXIE HELPERS (using db.claims directly) ==========
-        // We'll store claims in db.claims table – each claim as a separate record.
-        // We'll also use db.pending_ops from sync.js for pending operations.
-
-        // Helper to ensure pending_ops table exists (it should be defined in sync.js)
-        // If sync.js hasn't defined it, we'll create it here as fallback.
+        // ========== DEXIE HELPERS ==========
         async function ensurePendingOps() {
             if (!db) return false;
             try {
-                // Check if pending_ops table exists by trying to count
                 await db.pending_ops.count();
                 return true;
             } catch (e) {
-                // Table doesn't exist – create it
                 try {
                     db.version(db.verno).stores({ pending_ops: '++id, table, operation, record_id, payload, timestamp, attempts, synced' });
                     console.log('✅ pending_ops table created (fallback)');
@@ -270,14 +896,13 @@
             }
         }
 
-        // ---------- Pending operations using db.pending_ops ----------
         async function savePendingClaimOperation(table, operation, recordId, payload) {
             if (!db) return;
             await ensurePendingOps();
             try {
                 await db.pending_ops.add({
-                    table: table,           // 'claims'
-                    operation: operation,   // 'add', 'update', 'delete', 'resolve'
+                    table: table,
+                    operation: operation,
                     record_id: recordId,
                     payload: payload,
                     timestamp: new Date().toISOString(),
@@ -304,16 +929,12 @@
 
         async function markPendingSynced(opId) {
             if (!db) return;
-            try {
-                await db.pending_ops.update(opId, { synced: 1 });
-            } catch (e) {}
+            try { await db.pending_ops.update(opId, { synced: 1 }); } catch (e) {}
         }
 
         async function deletePendingOp(opId) {
             if (!db) return;
-            try {
-                await db.pending_ops.delete(opId);
-            } catch (e) {}
+            try { await db.pending_ops.delete(opId); } catch (e) {}
         }
 
         async function updatePendingBadge() {
@@ -337,11 +958,9 @@
         async function loadClaims() {
             updateOfflineBanner();
             const container = document.getElementById('claimsList');
-            container.innerHTML = '<div class="text-center text-gray-400 py-8">{{ t("claims.loading_v2") }}</div>';
+            container.innerHTML = '<div class="cl-empty">{{ t("claims.loading_v2") }}</div>';
 
             let claims = [];
-
-            // 1. Read from Dexie first
             if (db) {
                 try {
                     claims = await db.claims.toArray();
@@ -351,19 +970,16 @@
                 }
             }
 
-            // 2. Render immediately with cached data
             if (claims.length > 0) {
                 currentClaims = claims;
                 applyFilters();
                 updateSummary();
             } else {
-                // No claims in Dexie – show empty state
-                container.innerHTML = '<div class="text-center text-gray-400 py-8">No claims available offline. Please connect to the internet.</div>';
+                container.innerHTML = '<div class="cl-empty">No claims available offline. Please connect to the internet.</div>';
                 currentClaims = [];
                 updateSummary();
             }
 
-            // 3. If online, refresh from API
             if (navigator.onLine) {
                 refreshClaimsFromAPI().catch(err => console.warn('Background refresh failed:', err));
             }
@@ -377,14 +993,12 @@
                 const data = await res.json();
                 if (data.success) {
                     const freshClaims = data.claims;
-                    // Store in Dexie (upsert)
                     if (db) {
                         for (const claim of freshClaims) {
                             await db.claims.put(claim);
                         }
                         console.log(`✅ ${freshClaims.length} claims stored in Dexie`);
                     }
-                    // Merge: keep local-only claims (don't wipe Dexie entries)
                     const freshIds = new Set(freshClaims.map(c => String(c.id)));
                     const localOnly = currentClaims.filter(c => !freshIds.has(String(c.id)));
                     currentClaims = [...freshClaims, ...localOnly];
@@ -393,9 +1007,8 @@
                 }
             } catch (e) {
                 console.warn('Failed to refresh claims from API', e);
-                // If we had no cached data before, show error
                 if (currentClaims.length === 0) {
-                    document.getElementById('claimsList').innerHTML = '<div class="text-center text-red-500 py-8">Failed to load claims. Please try again.</div>';
+                    document.getElementById('claimsList').innerHTML = '<div class="cl-empty cl-empty--err">Failed to load claims. Please try again.</div>';
                 }
             }
         }
@@ -422,9 +1035,9 @@
 
             if (searchTerm) {
                 filtered = filtered.filter(c =>
-                    c.product_name.toLowerCase().includes(searchTerm) ||
-                    c.brand.toLowerCase().includes(searchTerm) ||
-                    c.batch_id.toString().includes(searchTerm)
+                    (c.product_name || '').toLowerCase().includes(searchTerm) ||
+                    (c.brand || '').toLowerCase().includes(searchTerm) ||
+                    String(c.batch_id || '').includes(searchTerm)
                 );
             }
 
@@ -439,7 +1052,7 @@
         function renderClaims(claims) {
             const container = document.getElementById('claimsList');
             if (!claims || claims.length === 0) {
-                container.innerHTML = '<div class="text-center text-gray-400 py-8">No claims found.</div>';
+                container.innerHTML = '<div class="cl-empty">No claims found.</div>';
                 return;
             }
 
@@ -450,56 +1063,52 @@
                 const goodStock     = parseInt(claim.remaining_good) || 0;
                 const sold          = Math.max(originalStock - physicalStock, 0);
 
+                const resolvedClass = claim.status === 'resolved' ? ' cl-card--resolved' : '';
+
                 return `
-                <div class="claim-card bg-white rounded-xl shadow-md border p-3 md:p-4 ${claim.status === 'resolved' ? 'border-green-200' : 'border-red-200'}">
-                    <div class="flex flex-wrap justify-between items-start gap-2">
-                        <div class="flex-1 min-w-0">
-                            <div class="claim-header">
-                                <h3 class="font-bold text-base md:text-lg text-indigo-700 truncate">${escapeHtml(claim.product_name)}</h3>
+                <div class="cl-card${resolvedClass}">
+                    <div class="cl-card__top">
+                        <div class="cl-card__info">
+                            <div class="cl-card__header">
+                                <h3 class="cl-card__name">${escapeHtml(claim.product_name)}</h3>
                                 ${getStatusBadge(claim.status)}
                                 ${getIssueBadge(claim.issue_type)}
                             </div>
-                            <p class="text-xs md:text-sm text-gray-600 mt-1">
-                                Brand: ${escapeHtml(claim.brand)} | Category: ${escapeHtml(claim.category)}
-                            </p>
-                            <p class="text-xs md:text-sm text-gray-600">
-                                Batch #${claim.batch_id} | Claimed: <strong class="text-red-600">${claim.quantity}</strong>
-                            </p>
-                            <div class="mt-2">
+                            <p class="cl-card__meta">Brand: ${escapeHtml(claim.brand)} · Category: ${escapeHtml(claim.category)}</p>
+                            <p class="cl-card__meta">Batch #${claim.batch_id} · Claimed: <strong style="color: var(--danger, #D64545);">${claim.quantity}</strong></p>
+                            <div>
                                 <div class="stock-breakdown">
                                     <div class="stock-item stock-total">
-                                        <span class="text-gray-500">Total</span>
-                                        <p class="font-bold text-gray-700 text-xs">${originalStock}</p>
+                                        <span>Total</span>
+                                        <p>${originalStock}</p>
                                     </div>
                                     <div class="stock-item stock-sold">
-                                        <span class="text-gray-500">Sold</span>
-                                        <p class="font-bold text-blue-600 text-xs">${sold}</p>
+                                        <span>Sold</span>
+                                        <p>${sold}</p>
                                     </div>
                                     <div class="stock-item stock-physical">
-                                        <span class="text-gray-500">Physical</span>
-                                        <p class="font-bold text-indigo-600 text-xs">${physicalStock}</p>
+                                        <span>Physical</span>
+                                        <p>${physicalStock}</p>
                                     </div>
                                     <div class="stock-item stock-good">
-                                        <span class="text-gray-500">✅ Good</span>
-                                        <p class="font-bold text-green-600 text-xs">${goodStock}</p>
+                                        <span>✅ Good</span>
+                                        <p>${goodStock}</p>
                                     </div>
                                 </div>
-                                <div class="text-xs text-gray-400 mt-1">
-                                    💡 ${originalStock} total → ${sold} sold → ${physicalStock} physical → ${claim.quantity} claimed → ${goodStock} good
-                                </div>
+                                <p class="cl-stock-note">💡 ${originalStock} total → ${sold} sold → ${physicalStock} physical → ${claim.quantity} claimed → ${goodStock} good</p>
                             </div>
-                            ${claim.description ? `<p class="text-xs text-gray-500 mt-1">📝 ${escapeHtml(claim.description)}</p>` : ''}
-                            <p class="text-xs text-gray-400 mt-1">Created: ${formatDate(claim.created_at)}</p>
+                            ${claim.description ? `<p class="cl-card__desc">📝 ${escapeHtml(claim.description)}</p>` : ''}
+                            <p class="cl-card__date">Created: ${formatDate(claim.created_at)}</p>
                         </div>
-                        <div class="claim-actions">
-                            <button onclick="viewClaim(${claim.id})" class="bg-blue-500 hover:bg-blue-600 text-white px-2 py-1 rounded text-xs">👁 View</button>
+                        <div class="cl-card__acts">
+                            <button type="button" onclick="viewClaim(${claim.id})" class="cl-act cl-act--view">👁 View</button>
                             ${claim.status === 'active' ? `
-                                <button onclick="resolveClaim(${claim.id})" class="bg-green-500 hover:bg-green-600 text-white px-2 py-1 rounded text-xs">✅ Resolve</button>
-                                <button onclick="editClaim(${claim.id})" class="bg-yellow-500 hover:bg-yellow-600 text-white px-2 py-1 rounded text-xs">✏️ Edit</button>
+                                <button type="button" onclick="resolveClaim(${claim.id})" class="cl-act cl-act--resolve">✅ Resolve</button>
+                                <button type="button" onclick="editClaim(${claim.id})" class="cl-act cl-act--edit">✏️ Edit</button>
                             ` : `
-                                <span class="text-xs text-green-600 text-center">✓ Resolved</span>
+                                <span class="cl-act--done">✓ Resolved</span>
                             `}
-                            <button onclick="deleteClaim(${claim.id})" class="bg-red-500 hover:bg-red-600 text-white px-2 py-1 rounded text-xs">🗑️ Delete</button>
+                            <button type="button" onclick="deleteClaim(${claim.id})" class="cl-act cl-act--delete">🗑️ Delete</button>
                         </div>
                     </div>
                 </div>
@@ -508,41 +1117,36 @@
 
         // ---------- Helper functions ----------
         function escapeHtml(str) {
-            if (!str) return '';
-            return str.replace(/[&<>]/g, function(m) {
-                if (m === '&') return '&amp;';
-                if (m === '<') return '&lt;';
-                if (m === '>') return '&gt;';
-                return m;
+            if (str === null || str === undefined) return '';
+            return String(str).replace(/[&<>"']/g, function(m) {
+                return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m];
             });
         }
 
         function formatDate(dateStr) {
             if (!dateStr) return 'N/A';
-            try {
-                const d = new Date(dateStr);
-                return d.toLocaleString();
-            } catch(e) { return dateStr; }
+            try { return new Date(dateStr).toLocaleString(); }
+            catch (e) { return dateStr; }
         }
 
         function getStatusBadge(status) {
             if (status === 'resolved') {
-                return '<span class="inline-flex items-center bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs font-medium">{{ t("claims.badge_resolved") }}</span>';
+                return '<span class="cl-badge cl-badge--resolved">{{ t("claims.badge_resolved") }}</span>';
             }
-            return '<span class="inline-flex items-center bg-red-100 text-red-800 px-2 py-0.5 rounded text-xs font-medium">{{ t("claims.badge_active") }}</span>';
+            return '<span class="cl-badge cl-badge--active">{{ t("claims.badge_active") }}</span>';
         }
 
         function getIssueBadge(issueType) {
-            const colors = {
-                'Damaged': 'bg-orange-100 text-orange-800',
-                'Faulty': 'bg-red-100 text-red-800',
-                'Expired': 'bg-yellow-100 text-yellow-800',
-                'Wrong Item': 'bg-blue-100 text-blue-800',
-                'Quality Issue': 'bg-purple-100 text-purple-800',
-                'Other': 'bg-gray-100 text-gray-800'
+            const map = {
+                'Damaged': 'cl-badge--damaged',
+                'Faulty': 'cl-badge--faulty',
+                'Expired': 'cl-badge--expired',
+                'Wrong Item': 'cl-badge--wrong',
+                'Quality Issue': 'cl-badge--quality',
+                'Other': 'cl-badge--other'
             };
-            const color = colors[issueType] || 'bg-gray-100 text-gray-800';
-            return `<span class="inline-flex items-center ${color} px-2 py-0.5 rounded text-xs font-medium">${escapeHtml(issueType)}</span>`;
+            const cls = map[issueType] || 'cl-badge--other';
+            return `<span class="cl-badge ${cls}">${escapeHtml(issueType)}</span>`;
         }
 
         // ---------- Main variables ----------
@@ -555,12 +1159,8 @@
 
         // ---------- View claim ----------
         async function viewClaim(claimId) {
-            // Find claim from currentClaims (which is already from Dexie)
             const claim = currentClaims.find(c => c.id === claimId);
-            if (!claim) {
-                alert('Claim not found');
-                return;
-            }
+            if (!claim) { alert('Claim not found'); return; }
 
             const qty0          = parseInt(claim.quantity) || 0;
             const physicalStock = parseInt(claim.batch_stock) || 0;
@@ -568,75 +1168,82 @@
             const goodStock     = parseInt(claim.remaining_good) || 0;
             const sold          = Math.max(originalStock - physicalStock, 0);
 
-            document.getElementById('viewClaimTitle').textContent = `Claim #${claim.id} - ${claim.product_name}`;
+            document.getElementById('viewClaimTitle').textContent = `Claim #${claim.id} – ${claim.product_name}`;
             document.getElementById('viewClaimContent').innerHTML = `
-                <div class="space-y-3">
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Product</p>
-                            <p class="font-bold text-indigo-700">${escapeHtml(claim.product_name)}</p>
-                            <p class="text-sm text-gray-600">${escapeHtml(claim.brand)} | ${escapeHtml(claim.category)}</p>
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div class="cl-detail-grid">
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Product</p>
+                            <p class="cl-detail-cell__value">${escapeHtml(claim.product_name)}</p>
+                            <p style="font-size:0.76rem; color: var(--text-secondary); margin:2px 0 0;">${escapeHtml(claim.brand)} · ${escapeHtml(claim.category)}</p>
                         </div>
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Batch</p>
-                            <p class="font-bold">#${claim.batch_id}</p>
-                            <p class="text-sm text-gray-600">Status: ${claim.is_faulty ? '⚠️ Faulty' : '✅ Good'}</p>
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Batch</p>
+                            <p class="cl-detail-cell__value">#${claim.batch_id}</p>
+                            <p style="font-size:0.76rem; color: var(--text-secondary); margin:2px 0 0;">Status: ${claim.is_faulty ? '⚠️ Faulty' : '✅ Good'}</p>
                         </div>
                     </div>
-                    <div class="bg-gray-50 p-3 rounded">
-                        <p class="text-xs text-gray-500 font-medium mb-2">📊 Stock Breakdown</p>
+
+                    <div class="cl-detail-cell" style="background: var(--bg-card); border: 1px solid var(--border-color);">
+                        <p class="cl-detail-cell__label">📊 Stock Breakdown</p>
                         <div class="stock-breakdown">
                             <div class="stock-item stock-total">
-                                <span class="text-xs text-gray-500">Total</span>
-                                <p class="font-bold text-gray-700">${originalStock}</p>
+                                <span>Total</span>
+                                <p>${originalStock}</p>
                             </div>
                             <div class="stock-item stock-sold">
-                                <span class="text-xs text-gray-500">Sold</span>
-                                <p class="font-bold text-blue-600">${sold}</p>
+                                <span>Sold</span>
+                                <p>${sold}</p>
                             </div>
                             <div class="stock-item stock-physical">
-                                <span class="text-xs text-gray-500">Physical</span>
-                                <p class="font-bold text-indigo-600">${physicalStock}</p>
+                                <span>Physical</span>
+                                <p>${physicalStock}</p>
                             </div>
                             <div class="stock-item stock-good">
-                                <span class="text-xs text-gray-500">✅ Good</span>
-                                <p class="font-bold text-green-600">${goodStock}</p>
+                                <span>✅ Good</span>
+                                <p>${goodStock}</p>
                             </div>
                         </div>
-                        <p class="text-xs text-gray-400 mt-1">${originalStock} total → ${sold} sold → ${physicalStock} physical → ${claim.quantity} claimed → ${goodStock} good</p>
+                        <p class="cl-stock-note">${originalStock} total → ${sold} sold → ${physicalStock} physical → ${claim.quantity} claimed → ${goodStock} good</p>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Quantity Claimed</p>
-                            <p class="font-bold text-red-600">${claim.quantity}</p>
+
+                    <div class="cl-detail-grid">
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Quantity Claimed</p>
+                            <p class="cl-detail-cell__value cl-detail-cell__value--accent">${claim.quantity}</p>
                         </div>
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Status</p>
-                            ${getStatusBadge(claim.status)}
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Status</p>
+                            <p style="margin:4px 0 0;">${getStatusBadge(claim.status)}</p>
                         </div>
                     </div>
-                    <div class="bg-gray-50 p-3 rounded">
-                        <p class="text-xs text-gray-500">Issue Type</p>
-                        ${getIssueBadge(claim.issue_type)}
+
+                    <div class="cl-detail-cell">
+                        <p class="cl-detail-cell__label">Issue Type</p>
+                        <p style="margin:4px 0 0;">${getIssueBadge(claim.issue_type)}</p>
                     </div>
+
                     ${claim.description ? `
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Description</p>
-                            <p class="text-sm">${escapeHtml(claim.description)}</p>
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Description</p>
+                            <p class="cl-detail-cell__value" style="font-weight:500;">${escapeHtml(claim.description)}</p>
                         </div>
                     ` : ''}
-                    <div class="bg-gray-50 p-3 rounded">
-                        <p class="text-xs text-gray-500">Created</p>
-                        <p class="text-sm">${formatDate(claim.created_at)}</p>
+
+                    <div class="cl-detail-cell">
+                        <p class="cl-detail-cell__label">Created</p>
+                        <p class="cl-detail-cell__value" style="font-weight:500;">${formatDate(claim.created_at)}</p>
                     </div>
+
                     ${claim.updated_at ? `
-                        <div class="bg-gray-50 p-3 rounded">
-                            <p class="text-xs text-gray-500">Last Updated</p>
-                            <p class="text-sm">${formatDate(claim.updated_at)}</p>
+                        <div class="cl-detail-cell">
+                            <p class="cl-detail-cell__label">Last Updated</p>
+                            <p class="cl-detail-cell__value" style="font-weight:500;">${formatDate(claim.updated_at)}</p>
                         </div>
                     ` : ''}
-                    <div class="bg-blue-50 p-3 rounded border border-blue-200">
-                        <p class="text-xs text-blue-700">💡 Claimed items are removed from good stock. Resolving marks the claim as complete without restoring stock. Deleting restores stock.</p>
+
+                    <div class="cl-note">
+                        💡 Claimed items are removed from good stock. Resolving marks the claim as complete without restoring stock. Deleting restores stock.
                     </div>
                 </div>
             `;
@@ -652,14 +1259,11 @@
             if (!confirm('Mark this claim as resolved? The claimed items will remain deducted from stock.')) return;
 
             if (!navigator.onLine) {
-                // Save pending resolve operation
                 await savePendingClaimOperation('claims', 'resolve', claimId, { claimId });
                 alert('📶 You are offline. The resolution will be synced when you reconnect.');
-                // Update local claim status optimistically
                 const claim = currentClaims.find(c => c.id === claimId);
                 if (claim) {
                     claim.status = 'resolved';
-                    // Update in Dexie
                     if (db) await db.claims.put(claim);
                     applyFilters();
                     updateSummary();
@@ -673,14 +1277,12 @@
                 const data = await res.json();
                 if (data.success) {
                     alert('✅ Claim resolved successfully!');
-                    // Remove any pending ops for this claim (if any)
                     const pending = await getPendingClaimOps();
                     for (const op of pending) {
                         if (op.operation === 'resolve' && op.record_id === claimId) {
                             await deletePendingOp(op.id);
                         }
                     }
-                    // Refresh from server (will also update Dexie)
                     await refreshClaimsFromAPI();
                 } else {
                     alert('Error: ' + data.error);
@@ -695,21 +1297,16 @@
             const claim = currentClaims.find(c => c.id === claimId);
             if (!claim) return;
 
-            const message = claim.status === 'resolved' 
+            const message = claim.status === 'resolved'
                 ? `⚠️ This claim is resolved. Deleting it will restore ${claim.quantity} units to inventory.\n\nContinue?`
                 : `⚠️ Are you sure you want to delete this claim? This will restore ${claim.quantity} units to inventory.\n\nContinue?`;
             if (!confirm(message)) return;
 
             if (!navigator.onLine) {
-                // Save pending delete operation
                 await savePendingClaimOperation('claims', 'delete', claimId, { claimId });
                 alert('📶 You are offline. The deletion will be synced when you reconnect.');
-                // Remove from local list optimistically
                 currentClaims = currentClaims.filter(c => c.id !== claimId);
-                if (db) {
-                    // Delete from Dexie (locally)
-                    await db.claims.delete(claimId);
-                }
+                if (db) await db.claims.delete(claimId);
                 applyFilters();
                 updateSummary();
                 updatePendingBadge();
@@ -721,7 +1318,6 @@
                 const data = await res.json();
                 if (data.success) {
                     alert(`✅ Claim deleted successfully. ${claim.quantity} units restored to inventory.`);
-                    // Remove pending ops if any
                     const pending = await getPendingClaimOps();
                     for (const op of pending) {
                         if (op.operation === 'delete' && op.record_id === claimId) {
@@ -740,10 +1336,7 @@
         // ---------- Edit claim ----------
         function editClaim(claimId) {
             const claim = currentClaims.find(c => c.id === claimId);
-            if (!claim) {
-                alert('Claim not found');
-                return;
-            }
+            if (!claim) { alert('Claim not found'); return; }
 
             editClaimId = claimId;
             document.getElementById('claimModalTitle').textContent = '✏️ Edit Claim';
@@ -830,23 +1423,20 @@
             try {
                 const res = await fetch(`/api/claims/search?q=${encodeURIComponent(keyword)}`);
                 const data = await res.json();
-
                 searchResultsCache = data.success ? (data.products || []) : [];
 
+                const results = document.getElementById('claimSearchResults');
                 if (data.success && searchResultsCache.length > 0) {
-                    const results = document.getElementById('claimSearchResults');
                     results.innerHTML = searchResultsCache.map(p => `
-                        <div class="px-3 py-2 hover:bg-gray-100 cursor-pointer border-b" onclick="selectProduct(${p.id})">
-                            <div class="font-medium text-indigo-700">${escapeHtml(p.name)}</div>
-                            <div class="text-xs text-gray-500">${escapeHtml(p.brand)} | ${escapeHtml(p.category)} | Stock: ${p.stock}</div>
+                        <div class="cl-dropdown__row" onclick="selectProduct(${p.id})">
+                            <div class="cl-dropdown__name">${escapeHtml(p.name)}</div>
+                            <div class="cl-dropdown__meta">${escapeHtml(p.brand)} · ${escapeHtml(p.category)} · Stock: ${p.stock}</div>
                         </div>
                     `).join('');
                     results.classList.remove('hidden');
                 } else {
-                    document.getElementById('claimSearchResults').innerHTML = `
-                        <div class="px-3 py-2 text-gray-500">No products found</div>
-                    `;
-                    document.getElementById('claimSearchResults').classList.remove('hidden');
+                    results.innerHTML = '<div class="cl-dropdown__row" style="cursor:default;"><div class="cl-dropdown__meta">No products found</div></div>';
+                    results.classList.remove('hidden');
                 }
             } catch (error) {
                 console.error('Search error:', error);
@@ -856,7 +1446,6 @@
         // ---------- Select product ----------
         function selectProduct(productId) {
             const product = searchResultsCache.find(p => p.id === productId);
-
             if (product) {
                 selectedProduct = product;
                 displaySelectedProduct(product);
@@ -877,8 +1466,7 @@
                         const option = document.createElement('option');
                         option.value = batch.batch_id;
                         const goodStock = batch.remaining_quantity - (batch.claimed_quantity || 0);
-                        const label = `#${batch.batch_id} - ${goodStock} good - ${formatMoney(batch.selling_price)}`;
-                        option.textContent = label;
+                        option.textContent = `#${batch.batch_id} - ${goodStock} good - ${formatMoney(batch.selling_price)}`;
                         if (selectedBatchId && batch.batch_id === selectedBatchId) {
                             option.selected = true;
                         }
@@ -923,11 +1511,11 @@
             const display = document.getElementById('batchInfoDisplay');
             const goodStock = batch.remaining_quantity - (batch.claimed_quantity || 0);
             display.innerHTML = `
-                <span class="font-medium">Batch #${batch.batch_id}</span>
-                | Total: ${batch.quantity || batch.remaining_quantity + (batch.claimed_quantity || 0)}
-                | ✅ Good: ${goodStock}
-                | 💰 Price: ${formatMoney(batch.selling_price)}
-                ${batch.claimed_quantity > 0 ? `<span class="text-orange-500 ml-2">📌 Claimed: ${batch.claimed_quantity}</span>` : ''}
+                <strong>Batch #${batch.batch_id}</strong>
+                · Total: ${batch.quantity || batch.remaining_quantity + (batch.claimed_quantity || 0)}
+                · ✅ Good: ${goodStock}
+                · 💰 Price: ${formatMoney(batch.selling_price)}
+                ${batch.claimed_quantity > 0 ? `<span style="color: var(--warning, #C98A12); margin-left:6px;">📌 Claimed: ${batch.claimed_quantity}</span>` : ''}
             `;
             display.classList.remove('hidden');
         }
@@ -946,35 +1534,26 @@
                 const qty = parseInt(this.value) || 0;
                 const newStock = goodStock - qty;
                 afterStock.textContent = newStock >= 0 ? newStock : 0;
-                afterStock.className = `font-bold ${newStock >= 0 ? 'text-green-600' : 'text-red-600'}`;
+                afterStock.style.color = newStock >= 0 ? 'var(--success, #3E9B6A)' : 'var(--danger, #D64545)';
             };
 
             const qty = parseInt(quantityInput.value) || 0;
             const newStock = goodStock - qty;
             afterStock.textContent = newStock >= 0 ? newStock : 0;
-            afterStock.className = `font-bold ${newStock >= 0 ? 'text-green-600' : 'text-red-600'}`;
+            afterStock.style.color = newStock >= 0 ? 'var(--success, #3E9B6A)' : 'var(--danger, #D64545)';
 
             container.classList.remove('hidden');
         }
 
         // ---------- Save claim (offline-aware) ----------
         async function saveClaim() {
-            if (!selectedProduct) {
-                alert('Please search and select a product.');
-                return;
-            }
+            if (!selectedProduct) { alert('Please search and select a product.'); return; }
 
             const batchSelect = document.getElementById('claimBatchSelect');
-            if (!batchSelect.value) {
-                alert('Please select a batch.');
-                return;
-            }
+            if (!batchSelect.value) { alert('Please select a batch.'); return; }
 
             const quantity = parseInt(document.getElementById('claimQuantity').value);
-            if (!quantity || quantity < 1) {
-                alert('Please enter a valid quantity.');
-                return;
-            }
+            if (!quantity || quantity < 1) { alert('Please enter a valid quantity.'); return; }
 
             if (selectedBatch) {
                 const goodStock = selectedBatch.remaining_quantity - (selectedBatch.claimed_quantity || 0);
@@ -998,13 +1577,9 @@
                 quantity: quantity
             };
 
-            // Offline handling
             if (!navigator.onLine) {
-                // Generate a temporary ID for the claim
                 const tempId = 'temp_' + Date.now();
-                // Save the pending operation with the full payload
                 await savePendingClaimOperation('claims', 'add', tempId, payload);
-                // Also create a local claim object to display immediately
                 const newClaim = {
                     id: tempId,
                     product_name: selectedProduct.name,
@@ -1021,11 +1596,7 @@
                     remaining_good: selectedBatch.remaining_quantity - quantity,
                     batch_original: selectedBatch.quantity || selectedBatch.remaining_quantity + (selectedBatch.claimed_quantity || 0)
                 };
-                // Store in Dexie locally
-                if (db) {
-                    await db.claims.put(newClaim);
-                }
-                // Add to currentClaims
+                if (db) await db.claims.put(newClaim);
                 currentClaims.push(newClaim);
                 applyFilters();
                 updateSummary();
@@ -1052,7 +1623,6 @@
                 const data = await res.json();
                 if (data.success) {
                     alert(editClaimId ? '✅ Claim updated successfully!' : '✅ Claim created successfully!');
-                    // Remove any pending ops for this claim if it was pending
                     if (editClaimId) {
                         const pending = await getPendingClaimOps();
                         for (const op of pending) {
@@ -1107,11 +1677,9 @@
                         body: body ? JSON.stringify(body) : undefined
                     });
                     if (res.ok) {
-                        // Mark as synced
                         await markPendingSynced(op.id);
                         synced++;
                     } else {
-                        // Increment attempts
                         await db.pending_ops.update(op.id, { attempts: (op.attempts || 0) + 1 });
                     }
                 } catch (e) {
@@ -1122,7 +1690,6 @@
 
             if (synced > 0) {
                 console.log(`✅ ${synced} pending claim operations synced.`);
-                // Refresh after sync to get server updates
                 await refreshClaimsFromAPI();
                 updatePendingBadge();
             }
@@ -1133,7 +1700,6 @@
         updateOfflineBanner();
         updatePendingBadge();
 
-        // Sync pending claims when online
         if (navigator.onLine) {
             syncPendingClaims();
         }
@@ -1171,7 +1737,7 @@
             loadClaims();
         });
 
-        // Expose functions for inline onclick
+        // Expose functions for inline onclick handlers in rendered HTML
         window.viewClaim = viewClaim;
         window.closeViewClaimModal = closeViewClaimModal;
         window.resolveClaim = resolveClaim;

@@ -2,79 +2,477 @@
 
 {% block content %}
 {% set CURRENCY = settings.currency_symbol if settings else '₵' %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("archive.offline_banner") }}
-</div>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Archive (scoped under .ar)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.ar { max-width: 1400px; margin: 0 auto; }
+.ar .hidden { display: none !important; }
 
-<!-- Header & Filter + Search -->
-<div class="flex flex-wrap justify-between items-center gap-4 mb-6">
-    <h1 class="text-3xl font-bold text-indigo-600">{{ t("archive.title") }}</h1>
-    <div class="flex flex-wrap items-center gap-3">
+/* ---------- Offline banner ---------- */
+.ar-offline {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+    border: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    background: #FBE0E0;
+    color: #8F2A2A;
+    font-weight: 500;
+}
+body.dark-theme .ar-offline {
+    background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5;
+}
+
+/* ---------- Header ---------- */
+.ar-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.ar-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+body.dark-theme .ar-eyebrow { color: var(--gold-light); }
+.ar-title {
+    font-family: var(--font-display) !important;
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-primary);
+}
+.ar-rule {
+    height: 2px; width: 64px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin-top: 8px;
+}
+
+/* ---------- Controls row ---------- */
+.ar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+.ar-search {
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.86rem;
+    font-family: inherit;
+    min-width: 200px;
+    width: 240px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ar-search:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .ar-search:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.ar-search::placeholder { color: var(--text-light); }
+
+.ar-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+}
+body.dark-theme .ar-label { color: var(--gold-light); }
+
+.ar select {
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.86rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    min-width: 170px;
+}
+.ar select:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+
+/* ---------- Buttons ---------- */
+.ar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s, background 0.15s;
+    line-height: 1.2;
+}
+.ar-btn:active { transform: scale(0.97); }
+.ar-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ar-btn--xs { padding: 5px 10px; font-size: 0.76rem; }
+.ar-btn--gold {
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+}
+.ar-btn--gold:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 4px 12px rgba(200,162,74,0.4);
+}
+.ar-btn--soft {
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    border-color: var(--border-color);
+}
+.ar-btn--soft:hover { background: var(--gold-soft); color: var(--text-primary); }
+.ar-btn--success {
+    background: var(--success, #3E9B6A);
+    color: #fff;
+}
+.ar-btn--success:hover { filter: brightness(1.08); }
+.ar-btn--danger {
+    background: var(--danger, #D64545);
+    color: #fff;
+}
+.ar-btn--danger:hover { filter: brightness(1.08); }
+.ar-btn--warn {
+    background: var(--warning, #C98A12);
+    color: #fff;
+}
+.ar-btn--warn:hover { filter: brightness(1.08); }
+.ar-btn--disabled {
+    background: var(--hover-bg);
+    color: var(--text-light);
+    cursor: not-allowed;
+    border: 1px solid var(--border-color);
+}
+
+/* ---------- Stats bar ---------- */
+.ar-stats {
+    margin-bottom: 14px;
+    font-size: 0.8rem;
+    color: var(--text-light);
+    padding: 8px 12px;
+    background: var(--hover-bg);
+    border-radius: 10px;
+    display: inline-block;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+.ar-stats strong { color: var(--gold-deep); font-weight: 700; }
+body.dark-theme .ar-stats strong { color: var(--gold-light); }
+
+/* ---------- Archive list ---------- */
+.ar-list { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---------- Card ---------- */
+.ar-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--gold);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+}
+.ar-card__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.ar-card__name {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+    line-height: 1.25;
+}
+.ar-card__status {
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.ar-card__details {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    margin-bottom: 10px;
+}
+.ar-card__details .ar-warn { color: var(--danger, #D64545); font-weight: 600; }
+.ar-card__acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border-color);
+}
+
+/* Claims badge */
+.ar-badge-claims {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: #FBE0E0;
+    color: #8F2A2A;
+    border: 1px solid #F0BABA;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    margin-left: 6px;
+}
+body.dark-theme .ar-badge-claims {
+    background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A;
+}
+
+/* ---------- Loading / empty ---------- */
+.ar-empty {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.86rem;
+    padding: 32px 12px;
+    line-height: 1.6;
+}
+.ar-empty i { font-size: 1.8rem; margin-bottom: 8px; display: block; color: var(--gold); }
+.ar-empty--err i { color: var(--danger, #D64545); }
+
+.ar-loaded-note {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.74rem;
+    margin-top: 10px;
+    padding: 8px 12px;
+    background: var(--hover-bg);
+    border-radius: 8px;
+    letter-spacing: 0.02em;
+}
+
+/* ---------- Load more container ---------- */
+.ar-loadmore-wrap { text-align: center; margin-top: 18px; }
+
+/* ---------- Modals ---------- */
+.ar-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,8,4,.62);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 900;
+}
+.ar-modal__box {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 18px;
+    border-top: 4px solid var(--gold);
+    width: 100%;
+    max-width: 680px;
+    max-height: 84vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.ar-modal__head {
+    flex-shrink: 0;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.ar-modal__head h3 {
+    font-size: 1.02rem;
+    margin: 0;
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+.ar-modal__x {
+    background: none;
+    border: 0;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--text-light);
+    cursor: pointer;
+    padding: 0 6px;
+    border-radius: 8px;
+}
+.ar-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.ar-modal__body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.ar-modal__foot {
+    flex-shrink: 0;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ---------- Modal internal rows ---------- */
+.ar-batch-row,
+.ar-claim-row {
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--hover-bg);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+.ar-batch-row strong,
+.ar-claim-row strong { color: var(--text-primary); font-weight: 700; }
+.ar-claim-row__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+.ar-claim-status {
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+.ar-faulty-badge {
+    color: var(--danger, #D64545);
+    font-size: 0.7rem;
+    font-weight: 700;
+    margin-left: 6px;
+}
+
+/* ---------- Scrollbar ---------- */
+.ar-modal__body::-webkit-scrollbar { width: 7px; }
+.ar-modal__body::-webkit-scrollbar-track { background: var(--hover-bg); border-radius: 10px; }
+.ar-modal__body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+body.dark-theme .ar-modal__body::-webkit-scrollbar-thumb { background: #4A4232; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+    .ar-title { font-size: 1.6rem; }
+    .ar-search { width: 100%; }
+    .ar select { width: 100%; }
+    .ar-modal { padding: 8px; }
+}
+</style>
+
+<div class="ar">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="ar-offline hidden">
+        {{ t("archive.offline_banner") }}
+    </div>
+
+    <!-- Header + controls -->
+    <header class="ar-head">
         <div>
-            <input type="text" id="searchInput" placeholder="{{ t('archive.search_ph') }}" 
-                   class="border border-gray-300 rounded-lg px-3 py-2 w-48 md:w-64">
+            <div class="ar-eyebrow">AMESS COSMETICS</div>
+            <h1 class="ar-title">{{ t("archive.title") }}</h1>
+            <div class="ar-rule"></div>
         </div>
-        <label class="text-gray-700">{{ t("archive.filter_label") }}</label>
-        <select id="statusFilter" class="border border-gray-300 rounded-lg px-3 py-2 bg-white">
-            <option value="ALL">{{ t("archive.status_all") }}</option>
-            <option value="ACTIVE">{{ t("archive.status_active") }}</option>
-            <option value="UPDATED">{{ t("archive.status_updated") }}</option>
-            <option value="DELETED">{{ t("archive.status_deleted") }}</option>
-            <option value="PRODUCT DELETED">{{ t("archive.status_product") }}</option>
-            <option value="BATCH DELETED">{{ t("archive.status_batch") }}</option>
-            <option value="PERMANENTLY DELETED">{{ t("archive.status_perm") }}</option>
-        </select>
-        <button onclick="resetAndLoad()" class="bg-teal-500 hover:bg-teal-600 text-white px-3 py-2 rounded-lg text-sm flex items-center gap-1">
-            <i class="fas fa-sync-alt"></i> {{ t("archive.refresh") }}
+        <div class="ar-controls">
+            <input type="text" id="searchInput" class="ar-search" placeholder="{{ t('archive.search_ph') }}">
+            <span class="ar-label">{{ t("archive.filter_label") }}</span>
+            <select id="statusFilter">
+                <option value="ALL">{{ t("archive.status_all") }}</option>
+                <option value="ACTIVE">{{ t("archive.status_active") }}</option>
+                <option value="UPDATED">{{ t("archive.status_updated") }}</option>
+                <option value="DELETED">{{ t("archive.status_deleted") }}</option>
+                <option value="PRODUCT DELETED">{{ t("archive.status_product") }}</option>
+                <option value="BATCH DELETED">{{ t("archive.status_batch") }}</option>
+                <option value="PERMANENTLY DELETED">{{ t("archive.status_perm") }}</option>
+            </select>
+            <button onclick="resetAndLoad()" class="ar-btn ar-btn--gold">
+                <i class="fas fa-sync-alt"></i> {{ t("archive.refresh") }}
+            </button>
+        </div>
+    </header>
+
+    <!-- Stats bar -->
+    <div id="statsBar" class="ar-stats hidden">
+        {{ t("archive.showing") }} <strong id="shownCount">0</strong> {{ t("archive.of") }} <strong id="totalCount">0</strong> {{ t("archive.items") }}
+    </div>
+
+    <!-- Archive list -->
+    <div id="archiveList" class="ar-list">
+        <div class="ar-empty">
+            <i class="fas fa-spinner fa-spin"></i>
+            <p>{{ t("archive.loading_v2") }}</p>
+        </div>
+    </div>
+
+    <!-- Load more -->
+    <div id="loadMoreContainer" class="ar-loadmore-wrap hidden">
+        <button id="loadMoreBtn" class="ar-btn ar-btn--soft">
+            <i class="fas fa-chevron-down"></i> {{ t("archive.load_more") }}
         </button>
     </div>
-</div>
 
-<!-- Stats -->
-<div id="statsBar" class="mb-4 text-sm text-gray-600 hidden">
-    {{ t("archive.showing") }} <span id="shownCount">0</span> {{ t("archive.of") }} <span id="totalCount">0</span> {{ t("archive.items") }}
-</div>
-
-<!-- Archive List -->
-<div id="archiveList" class="space-y-4">
-    <div class="text-center text-gray-400 py-8">
-        <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
-        <p>{{ t("archive.loading_v2") }}</p>
-    </div>
-</div>
-
-<!-- Load More Button -->
-<div id="loadMoreContainer" class="text-center mt-6 hidden">
-    <button id="loadMoreBtn" class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-2 rounded-lg transition-colors flex items-center gap-2 mx-auto">
-        <i class="fas fa-chevron-down"></i> {{ t("archive.load_more") }}
-    </button>
-</div>
-
-<!-- Modal: View Batches -->
-<div id="batchModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-11/12 max-w-2xl max-h-[80vh] overflow-y-auto">
-        <div class="sticky top-0 bg-white p-4 border-b flex justify-between items-center">
-            <h3 class="text-xl font-bold" id="batchModalTitle">{{ t("archive.batches") }}</h3>
-            <button onclick="closeBatchModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div id="batchList" class="p-4 space-y-3"></div>
-        <div class="sticky bottom-0 bg-white p-4 border-t text-right">
-            <button onclick="closeBatchModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded">{{ t("archive.close") }}</button>
+    <!-- Batch modal -->
+    <div id="batchModal" class="ar-modal hidden">
+        <div class="ar-modal__box">
+            <div class="ar-modal__head">
+                <h3 id="batchModalTitle">{{ t("archive.batches") }}</h3>
+                <button type="button" onclick="closeBatchModal()" class="ar-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div id="batchList" class="ar-modal__body"></div>
+            <div class="ar-modal__foot">
+                <button type="button" onclick="closeBatchModal()" class="ar-btn ar-btn--soft">{{ t("archive.close") }}</button>
+            </div>
         </div>
     </div>
-</div>
 
-<!-- Modal: View Claims -->
-<div id="claimsModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-11/12 max-w-2xl max-h-[80vh] overflow-y-auto">
-        <div class="sticky top-0 bg-white p-4 border-b flex justify-between items-center">
-            <h3 class="text-xl font-bold" id="claimsModalTitle">{{ t("archive.claims") }}</h3>
-            <button onclick="closeClaimsModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div id="claimsList" class="p-4 space-y-3"></div>
-        <div class="sticky bottom-0 bg-white p-4 border-t text-right">
-            <button onclick="closeClaimsModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded">{{ t("archive.close") }}</button>
+    <!-- Claims modal -->
+    <div id="claimsModal" class="ar-modal hidden">
+        <div class="ar-modal__box">
+            <div class="ar-modal__head">
+                <h3 id="claimsModalTitle">{{ t("archive.claims") }}</h3>
+                <button type="button" onclick="closeClaimsModal()" class="ar-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div id="claimsList" class="ar-modal__body"></div>
+            <div class="ar-modal__foot">
+                <button type="button" onclick="closeClaimsModal()" class="ar-btn ar-btn--soft">{{ t("archive.close") }}</button>
+            </div>
         </div>
     </div>
 </div>
@@ -86,11 +484,9 @@
         // ---------- Offline banner ----------
         function updateOfflineBanner() {
             const banner = document.getElementById('offlineBanner');
-            if (!navigator.onLine) {
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
-            }
+            if (!banner) return;
+            if (!navigator.onLine) banner.classList.remove('hidden');
+            else banner.classList.add('hidden');
         }
         window.addEventListener('online', updateOfflineBanner);
         window.addEventListener('offline', updateOfflineBanner);
@@ -100,39 +496,26 @@
 
         async function getCacheTable() {
             if (!db) return null;
-            try {
-                // Try to get the cache table
-                return db.cache || db.table('cache');
-            } catch (e) {
-                return null;
-            }
+            try { return db.cache || db.table('cache'); }
+            catch (e) { return null; }
         }
 
-        // Generic cache functions
         async function putCache(key, value) {
             if (!db) {
-                // Fallback to localStorage
-                try {
-                    localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
-                } catch (e) {}
+                try { localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() })); } catch (e) {}
                 return;
             }
             try {
                 const table = await getCacheTable();
-                if (table) {
-                    await table.put({ key, value, timestamp: Date.now() });
-                } else {
-                    // Fallback to localStorage
-                    localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
-                }
+                if (table) await table.put({ key, value, timestamp: Date.now() });
+                else localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
             } catch (e) {
                 console.warn('Cache put failed, using localStorage', e);
-                localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() }));
+                try { localStorage.setItem(key, JSON.stringify({ data: value, timestamp: Date.now() })); } catch (e2) {}
             }
         }
 
         async function getCache(key) {
-            // Try Dexie first
             if (db) {
                 try {
                     const table = await getCacheTable();
@@ -140,20 +523,13 @@
                         const entry = await table.get(key);
                         if (entry && entry.value) {
                             const age = Date.now() - (entry.timestamp || 0);
-                            if (age < CACHE_MAX_AGE) {
-                                return entry.value;
-                            } else {
-                                // Stale – remove
-                                await table.delete(key);
-                                return null;
-                            }
+                            if (age < CACHE_MAX_AGE) return entry.value;
+                            await table.delete(key);
+                            return null;
                         }
                     }
-                } catch (e) {
-                    console.warn('Cache read failed', e);
-                }
+                } catch (e) { console.warn('Cache read failed', e); }
             }
-            // Fallback to localStorage
             try {
                 const raw = localStorage.getItem(key);
                 if (!raw) return null;
@@ -163,16 +539,12 @@
                     return null;
                 }
                 return parsed.data;
-            } catch (e) {
-                return null;
-            }
+            } catch (e) { return null; }
         }
 
-        // ========== Specific caching functions ==========
         function getArchiveCacheKey(status, search) {
             return `archive_${status}_${search || 'all'}`;
         }
-
         function getBatchesCacheKey(name, brand) {
             return `batches_${name}_${brand}`;
         }
@@ -186,57 +558,44 @@
         let hasMore = true;
         const PER_PAGE = 50;
 
-        // Helper: format currency
         function formatMoney(amount) {
             return "{{ CURRENCY }}" + (parseFloat(amount) || 0).toFixed(2);
         }
-
-        // Helper: escape HTML
         function escapeHtml(str) {
-            if (!str) return '';
-            return str.replace(/[&<>]/g, function(m) {
-                if (m === '&') return '&amp;';
-                if (m === '<') return '&lt;';
-                if (m === '>') return '&gt;';
-                return m;
+            if (str === null || str === undefined) return '';
+            return String(str).replace(/[&<>"']/g, function (m) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
             });
         }
 
-        // Get status color
+        // Semantic status colours (unchanged — the dot is the semantic signal)
         function getStatusColor(action) {
             const colors = {
-                'ACTIVE': '#22C55E',
-                'UPDATED': '#F59E0B',
-                'DELETED': '#EF4444',
-                'PRODUCT DELETED': '#EF4444',
-                'BATCH DELETED': '#F87171',
-                'PERMANENTLY DELETED': '#6B7280'
+                'ACTIVE': '#3E9B6A',
+                'UPDATED': '#C98A12',
+                'DELETED': '#D64545',
+                'PRODUCT DELETED': '#D64545',
+                'BATCH DELETED': '#E07A5F',
+                'PERMANENTLY DELETED': '#8A7D5E'
             };
-            return colors[action] || '#999';
+            return colors[action] || '#8A7D5E';
         }
 
-        // Format date for display
         function formatDate(dateStr) {
             if (!dateStr) return '';
-            try {
-                const d = new Date(dateStr);
-                return d.toLocaleString();
-            } catch(e) {
-                return dateStr;
-            }
+            try { return new Date(dateStr).toLocaleString(); }
+            catch (e) { return dateStr; }
         }
 
-        // Get claim status color
         function getClaimStatusColor(status) {
             const colors = {
-                'active': '#EF4444',
-                'resolved': '#22C55E',
-                'pending': '#F59E0B'
+                'active': '#D64545',
+                'resolved': '#3E9B6A',
+                'pending': '#C98A12'
             };
-            return colors[status] || '#6B7280';
+            return colors[status] || '#8A7D5E';
         }
 
-        // Reset and load from beginning
         function resetAndLoad() {
             currentPage = 1;
             allItems = [];
@@ -244,24 +603,23 @@
             loadArchive(true);
         }
 
-        // Load archive data: Dexie-first, background refresh
         async function loadArchive(reset = true) {
             if (isLoading) return;
             isLoading = true;
-            
+
             updateOfflineBanner();
             const status = document.getElementById('statusFilter').value;
             const searchTerm = document.getElementById('searchInput').value.trim();
             const cacheKey = getArchiveCacheKey(status, searchTerm);
-            
+
             if (reset) {
                 currentPage = 1;
                 allItems = [];
                 document.getElementById('loadMoreContainer').classList.add('hidden');
                 const container = document.getElementById('archiveList');
                 container.innerHTML = `
-                    <div class="text-center text-gray-400 py-8">
-                        <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                    <div class="ar-empty">
+                        <i class="fas fa-spinner fa-spin"></i>
                         <p>{{ t("archive.loading_v2") }}</p>
                     </div>
                 `;
@@ -271,47 +629,43 @@
             let data = null;
             let fromCache = false;
 
-            // 1. Always try cache first
+            // 1. Cache first
             data = await getCache(cacheKey);
             if (data && data.items && data.items.length > 0) {
                 fromCache = true;
-                // Use cached data but don't stop – we'll refresh in background if online
                 applyData(data);
             }
 
-            // 2. If online, fetch fresh data and update cache
+            // 2. If online, fetch fresh
             if (navigator.onLine) {
                 try {
                     const url = `/api/archive?status=${status}&page=${currentPage}&per_page=${PER_PAGE}&search=${encodeURIComponent(searchTerm)}`;
                     const res = await fetch(url);
                     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
                     data = await res.json();
-                    // Store in cache
                     await putCache(cacheKey, data);
                     fromCache = false;
                     applyData(data);
                 } catch (error) {
                     console.warn('API failed, using cached data if available', error);
                     if (!data) {
-                        // No cache and API failed – show error
                         const container = document.getElementById('archiveList');
                         container.innerHTML = `
-                            <div class="text-center text-red-500 py-8">
-                                <i class="fas fa-exclamation-circle text-2xl mb-2"></i>
+                            <div class="ar-empty ar-empty--err">
+                                <i class="fas fa-exclamation-circle"></i>
                                 <p>Failed to load archive data.</p>
-                                <p class="text-xs text-gray-400 mt-1">${error.message}</p>
+                                <p style="font-size:0.74rem; margin-top:4px; color: var(--text-light);">${escapeHtml(error.message)}</p>
                             </div>
                         `;
                     }
                 }
             } else if (!data) {
-                // Offline and no cache
                 const container = document.getElementById('archiveList');
                 container.innerHTML = `
-                    <div class="text-center text-gray-400 py-8">
-                        <i class="fas fa-wifi-slash text-2xl mb-2"></i>
+                    <div class="ar-empty">
+                        <i class="fas fa-wifi" style="opacity:0.4;"></i>
                         <p>No cached archive data available offline.</p>
-                        <p class="text-xs text-gray-400 mt-1">Please connect to the internet to load data.</p>
+                        <p style="font-size:0.74rem; margin-top:4px;">Please connect to the internet to load data.</p>
                     </div>
                 `;
             }
@@ -319,138 +673,104 @@
             isLoading = false;
         }
 
-        // Apply data to UI (reusable)
         function applyData(data) {
             if (data && data.items && data.items.length > 0) {
-                // Update pagination info
                 totalItems = data.total || 0;
                 totalPages = data.total_pages || 1;
                 hasMore = data.has_more || false;
-                
-                // Append items
-                if (currentPage === 1) {
-                    allItems = data.items || [];
-                } else {
-                    allItems = [...allItems, ...(data.items || [])];
-                }
-                
+
+                if (currentPage === 1) allItems = data.items || [];
+                else allItems = [...allItems, ...(data.items || [])];
+
                 renderArchive(allItems);
-                
+
                 document.getElementById('shownCount').textContent = allItems.length;
                 document.getElementById('totalCount').textContent = totalItems;
                 document.getElementById('statsBar').classList.remove('hidden');
-                
+
                 if (hasMore && allItems.length < totalItems) {
                     document.getElementById('loadMoreContainer').classList.remove('hidden');
-                    document.getElementById('loadMoreBtn').textContent = `📥 Load More (${allItems.length}/${totalItems})`;
+                    document.getElementById('loadMoreBtn').innerHTML = `<i class="fas fa-chevron-down"></i> ${t_archive('load_more') || 'Load More'} (${allItems.length}/${totalItems})`;
                 } else {
                     document.getElementById('loadMoreContainer').classList.add('hidden');
-                    if (allItems.length > 0 && allItems.length === totalItems) {
-                        const container = document.getElementById('archiveList');
-                        const note = document.createElement('div');
-                        note.className = 'text-xs text-gray-400 text-center mt-2';
-                        note.innerText = `✅ All ${totalItems} items loaded`;
-                        container.appendChild(note);
-                    }
-                }
-                // Show offline note if from cache
-                if (!navigator.onLine || (data._fromCache)) {
-                    // We'll rely on the offline banner instead
                 }
             } else {
-                // No data
                 const container = document.getElementById('archiveList');
                 container.innerHTML = `
-                    <div class="text-center text-gray-400 py-8">
-                        <i class="fas fa-search text-2xl mb-2"></i>
+                    <div class="ar-empty">
+                        <i class="fas fa-search"></i>
                         <p>No archive data available.</p>
-                        <p class="text-xs text-gray-400 mt-1">Try adjusting your search or filter.</p>
+                        <p style="font-size:0.74rem; margin-top:4px;">Try adjusting your search or filter.</p>
                     </div>
                 `;
             }
         }
 
-        // Load more items
+        // Fallback for load_more label so the HTML update doesn't break i18n
+        function t_archive(k) { return null; }
+
         function loadMore() {
             if (!hasMore || isLoading) return;
             currentPage++;
             loadArchive(false);
         }
 
-        // Render cards
         function renderArchive(items) {
             const container = document.getElementById('archiveList');
-            // Keep the "Load More" container separate, we'll re-append it later
-            const loadMoreContainer = document.getElementById('loadMoreContainer');
-            
             if (!items || !items.length) {
                 container.innerHTML = `
-                    <div class="text-center text-gray-400 py-8">
-                        <i class="fas fa-search text-2xl mb-2"></i>
+                    <div class="ar-empty">
+                        <i class="fas fa-search"></i>
                         <p>No archive data available.</p>
-                        <p class="text-xs text-gray-400 mt-1">Try adjusting your search or filter.</p>
+                        <p style="font-size:0.74rem; margin-top:4px;">Try adjusting your search or filter.</p>
                     </div>
                 `;
                 return;
             }
 
-            // If we're on page 1, clear and rebuild
-            if (currentPage === 1) {
-                container.innerHTML = '';
-            } else {
-                // Remove any "all loaded" message if present
-                const notes = container.querySelectorAll('.text-xs.text-gray-400.text-center.mt-2');
-                notes.forEach(n => n.remove());
-            }
+            if (currentPage === 1) container.innerHTML = '';
+            else container.querySelectorAll('.ar-loaded-note').forEach(n => n.remove());
 
             const fragment = document.createDocumentFragment();
-            
             items.forEach(item => {
                 const card = document.createElement('div');
-                card.className = 'bg-white rounded-xl shadow-md border p-4';
+                card.className = 'ar-card';
 
-                // Header row with claims badge
+                const claimsBadge = (item.has_claims && item.total_claimed > 0)
+                    ? `<span class="ar-badge-claims">⚠️ ${item.total_claimed} Claimed</span>`
+                    : '';
+
+                // Top row
                 const headerDiv = document.createElement('div');
-                headerDiv.className = 'flex justify-between items-start mb-2';
-                
-                let claimsBadge = '';
-                if (item.has_claims && item.total_claimed > 0) {
-                    claimsBadge = `<span class="ml-2 text-xs bg-red-100 text-red-800 px-2 py-0.5 rounded-full">⚠️ ${item.total_claimed} Claimed</span>`;
-                }
-                
+                headerDiv.className = 'ar-card__top';
                 headerDiv.innerHTML = `
-                    <div>
-                        <span class="font-bold text-lg text-indigo-700">${escapeHtml(item.name)} (${escapeHtml(item.brand)})</span>
-                        ${claimsBadge}
-                    </div>
-                    <div>
-                        <span class="text-sm font-semibold" style="color: ${getStatusColor(item.action)}">● ${item.action}</span>
-                    </div>
+                    <div class="ar-card__name">${escapeHtml(item.name)} (${escapeHtml(item.brand)}) ${claimsBadge}</div>
+                    <div class="ar-card__status" style="color: ${getStatusColor(item.action)}">● ${escapeHtml(item.action)}</div>
                 `;
                 card.appendChild(headerDiv);
 
                 // Details
                 const detailsDiv = document.createElement('div');
-                detailsDiv.className = 'text-gray-700 text-sm mb-3';
+                detailsDiv.className = 'ar-card__details';
                 if (item.action === 'ACTIVE') {
                     detailsDiv.innerHTML = `
-                        📦 Stock: ${item.stock} | ${formatMoney(item.cost)} | ${formatMoney(item.price)} | 💰 Disc: ${formatMoney(item.discount)} | 📂 ${escapeHtml(item.category)}
-                        ${item.has_claims ? `<br><span class="text-red-500">⚠️ ${item.total_claimed} units claimed as faulty</span>` : ''}
+                        📦 Stock: ${item.stock} · ${formatMoney(item.cost)} · ${formatMoney(item.price)} · 💰 Disc: ${formatMoney(item.discount)} · 📂 ${escapeHtml(item.category)}
+                        ${item.has_claims ? `<br><span class="ar-warn">⚠️ ${item.total_claimed} units claimed as faulty</span>` : ''}
                     `;
                 } else {
                     let details = `
-                        Category: ${escapeHtml(item.category)} | Stock: ${item.stock}<br>
-                        Cost: ${formatMoney(item.cost)} | Selling: ${formatMoney(item.price)} | Discount: ${formatMoney(item.discount)}<br>
+                        Category: ${escapeHtml(item.category)} · Stock: ${item.stock}<br>
+                        Cost: ${formatMoney(item.cost)} · Selling: ${formatMoney(item.price)} · Discount: ${formatMoney(item.discount)}<br>
                         Date: ${formatDate(item.date)}
                     `;
                     if (item.action === 'BATCH DELETED' && item.batch_id) {
-                        details += `<br>Batch #${item.batch_id} | Original Qty: ${item.batch_quantity} | Remaining at deletion: ${item.batch_remaining}`;
+                        details += `<br>Batch #${item.batch_id} · Original Qty: ${item.batch_quantity} · Remaining at deletion: ${item.batch_remaining}`;
                     }
                     if (item.action === 'PRODUCT DELETED' && item.product_id) {
-                        details += `<br>Product ID: #${item.product_id} | All batches archived`;
+                        details += `<br>Product ID: #${item.product_id} · All batches archived`;
                     }
                     if (item.has_claims) {
-                        details += `<br><span class="text-red-500">⚠️ ${item.total_claimed} units were claimed as faulty</span>`;
+                        details += `<br><span class="ar-warn">⚠️ ${item.total_claimed} units were claimed as faulty</span>`;
                     }
                     detailsDiv.innerHTML = details;
                 }
@@ -458,100 +778,91 @@
 
                 // Buttons
                 const btnDiv = document.createElement('div');
-                btnDiv.className = 'flex justify-end gap-2 flex-wrap';
-                
-                // View Claims button (if has claims)
+                btnDiv.className = 'ar-card__acts';
+
                 if (item.has_claims && item.claims && item.claims.length > 0) {
                     const claimsBtn = document.createElement('button');
                     claimsBtn.textContent = `⚠️ View Claims (${item.total_claimed})`;
-                    claimsBtn.className = 'bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm transition-colors';
+                    claimsBtn.className = 'ar-btn ar-btn--xs ar-btn--danger';
                     claimsBtn.onclick = () => viewClaims(item.claims, item.name, item.brand);
                     btnDiv.appendChild(claimsBtn);
                 }
-                
-                // View Batches button for ACTIVE items
+
                 if (item.action === 'ACTIVE') {
                     const viewBtn = document.createElement('button');
                     viewBtn.textContent = '📋 View Batches';
-                    viewBtn.className = 'bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm transition-colors';
+                    viewBtn.className = 'ar-btn ar-btn--xs ar-btn--soft';
                     viewBtn.onclick = () => viewBatches(item.name, item.brand);
                     btnDiv.appendChild(viewBtn);
                 }
-                
-                // Restore button logic
+
                 const canRestore = ['DELETED', 'BATCH DELETED', 'PRODUCT DELETED'].includes(item.action);
                 const isPermanent = item.action === 'PERMANENTLY DELETED';
-                
+
                 if (isPermanent) {
                     const disabledBtn = document.createElement('button');
                     disabledBtn.textContent = '❌ Cannot Restore';
-                    disabledBtn.className = 'bg-gray-400 text-white px-3 py-1 rounded text-sm cursor-not-allowed';
+                    disabledBtn.className = 'ar-btn ar-btn--xs ar-btn--disabled';
                     disabledBtn.disabled = true;
                     btnDiv.appendChild(disabledBtn);
                 } else if (canRestore && item.id && !item.is_permanent) {
                     const restoreBtn = document.createElement('button');
                     restoreBtn.textContent = '↻ Restore';
-                    restoreBtn.className = 'bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors';
+                    restoreBtn.className = 'ar-btn ar-btn--xs ar-btn--success';
                     restoreBtn.onclick = () => restoreItem(item.id);
                     btnDiv.appendChild(restoreBtn);
                 } else if (item.action === 'UPDATED') {
                     const infoBtn = document.createElement('button');
                     infoBtn.textContent = 'ℹ️ Update History';
-                    infoBtn.className = 'bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1 rounded text-sm transition-colors';
+                    infoBtn.className = 'ar-btn ar-btn--xs ar-btn--warn';
                     infoBtn.onclick = () => alert('This is an update history record.\n\nIt tracks changes made to products and cannot be restored.\n\n✅ The actual product is still active in inventory.');
                     btnDiv.appendChild(infoBtn);
                 }
-                
+
                 card.appendChild(btnDiv);
                 fragment.appendChild(card);
             });
 
             container.appendChild(fragment);
-            
-            // Show "all loaded" message if we're done
+
             if (!hasMore && allItems.length > 0 && allItems.length === totalItems) {
                 const note = document.createElement('div');
-                note.className = 'text-xs text-gray-400 text-center mt-2';
-                note.innerText = `✅ All ${totalItems} items loaded`;
+                note.className = 'ar-loaded-note';
+                note.textContent = `✅ All ${totalItems} items loaded`;
                 container.appendChild(note);
             }
         }
 
-        // View Claims modal
         function viewClaims(claims, productName, brand) {
             const modalTitle = document.getElementById('claimsModalTitle');
             const container = document.getElementById('claimsList');
-            container.innerHTML = '<div class="text-center text-gray-400 py-4"><i class="fas fa-spinner fa-spin"></i> Loading claims...</div>';
+            container.innerHTML = '<div class="ar-empty"><i class="fas fa-spinner fa-spin"></i> Loading claims...</div>';
             modalTitle.innerText = `Claims – ${productName} (${brand})`;
             document.getElementById('claimsModal').classList.remove('hidden');
 
             if (!claims || claims.length === 0) {
-                container.innerHTML = '<div class="text-gray-400 text-center py-4">No claims found.</div>';
+                container.innerHTML = '<div class="ar-empty">No claims found.</div>';
                 return;
             }
 
             container.innerHTML = '';
             claims.forEach(claim => {
                 const div = document.createElement('div');
-                div.className = 'border rounded p-3 mb-2';
+                div.className = 'ar-claim-row';
                 const statusColor = getClaimStatusColor(claim.status);
                 div.innerHTML = `
-                    <div class="flex justify-between items-start">
+                    <div class="ar-claim-row__top">
                         <div>
-                            <span class="font-semibold">Claim #${claim.claim_id}</span>
-                            <span class="text-xs ml-2" style="color: ${statusColor}">● ${claim.status}</span>
+                            <strong>Claim #${claim.claim_id}</strong>
+                            <span class="ar-claim-status" style="color: ${statusColor}">● ${escapeHtml(claim.status)}</span>
                         </div>
-                        <span class="text-xs text-gray-500">${formatDate(claim.created_at)}</span>
+                        <span style="font-size:0.72rem; color:var(--text-light);">${formatDate(claim.created_at)}</span>
                     </div>
-                    <div class="mt-1">
-                        <span class="font-medium">Issue:</span> ${escapeHtml(claim.issue_type)}
-                    </div>
-                    <div>
-                        <span class="font-medium">Quantity:</span> ${claim.quantity} units
-                    </div>
-                    ${claim.batch_id ? `<div><span class="font-medium">Batch:</span> #${claim.batch_id}</div>` : ''}
-                    ${claim.description ? `<div class="text-sm text-gray-600 mt-1">📝 ${escapeHtml(claim.description)}</div>` : ''}
-                    ${claim.batch_identifier ? `<div class="text-xs text-gray-400 mt-1">Batch Identifier: ${claim.batch_identifier}</div>` : ''}
+                    <div><strong>Issue:</strong> ${escapeHtml(claim.issue_type)}</div>
+                    <div><strong>Quantity:</strong> ${claim.quantity} units</div>
+                    ${claim.batch_id ? `<div><strong>Batch:</strong> #${claim.batch_id}</div>` : ''}
+                    ${claim.description ? `<div style="margin-top:4px; color:var(--text-secondary);">📝 ${escapeHtml(claim.description)}</div>` : ''}
+                    ${claim.batch_identifier ? `<div style="font-size:0.72rem; color:var(--text-light); margin-top:4px;">Batch Identifier: ${escapeHtml(claim.batch_identifier)}</div>` : ''}
                 `;
                 container.appendChild(div);
             });
@@ -561,11 +872,10 @@
             document.getElementById('claimsModal').classList.add('hidden');
         }
 
-        // View batches modal (with Dexie caching)
         async function viewBatches(name, brand) {
             const modalTitle = document.getElementById('batchModalTitle');
             const container = document.getElementById('batchList');
-            container.innerHTML = '<div class="text-center text-gray-400 py-4"><i class="fas fa-spinner fa-spin"></i> Loading batches...</div>';
+            container.innerHTML = '<div class="ar-empty"><i class="fas fa-spinner fa-spin"></i> Loading batches...</div>';
             modalTitle.innerText = `Batches – ${name} (${brand})`;
             document.getElementById('batchModal').classList.remove('hidden');
 
@@ -573,14 +883,9 @@
             let batches = [];
             let fromCache = false;
 
-            // 1. Try cache first
             batches = await getCache(cacheKey);
-            if (batches) {
-                fromCache = true;
-                renderBatches(batches);
-            }
+            if (batches) { fromCache = true; renderBatches(batches); }
 
-            // 2. If online, fetch fresh
             if (navigator.onLine) {
                 try {
                     const res = await fetch(`/api/archive/batches?name=${encodeURIComponent(name)}&brand=${encodeURIComponent(brand)}`);
@@ -594,42 +899,39 @@
                 } catch (error) {
                     console.warn('Batch API failed, using cached data if available', error);
                     if (!batches || batches.length === 0) {
-                        // No cache and API failed
-                        container.innerHTML = '<div class="text-gray-400 text-center py-4">Failed to load batches. Please try again.</div>';
+                        container.innerHTML = '<div class="ar-empty">Failed to load batches. Please try again.</div>';
                     }
                 }
             } else if (!batches || batches.length === 0) {
-                // Offline and no cache
-                container.innerHTML = '<div class="text-gray-400 text-center py-4">No cached batch data available offline.</div>';
+                container.innerHTML = '<div class="ar-empty">No cached batch data available offline.</div>';
             }
         }
 
         function renderBatches(batches) {
             const container = document.getElementById('batchList');
             if (!batches || batches.length === 0) {
-                container.innerHTML = '<div class="text-gray-400 text-center py-4">No batches found.</div>';
+                container.innerHTML = '<div class="ar-empty">No batches found.</div>';
                 return;
             }
             container.innerHTML = '';
             batches.forEach(b => {
                 const div = document.createElement('div');
-                div.className = 'border rounded p-2 mb-2';
-                const faultyBadge = (b.is_faulty || b.claimed_quantity > 0) 
-                    ? `<span class="text-red-500 text-xs font-bold ml-2">⚠️ FAULTY (${b.claimed_quantity || 0} claimed)</span>` 
+                div.className = 'ar-batch-row';
+                const faultyBadge = (b.is_faulty || b.claimed_quantity > 0)
+                    ? `<span class="ar-faulty-badge">⚠️ FAULTY (${b.claimed_quantity || 0} claimed)</span>`
                     : '';
                 div.innerHTML = `
                     <strong>Batch #${b.batch_id}</strong> ${faultyBadge}<br>
-                    Qty: ${b.quantity} | Remaining: ${b.remaining_quantity}<br>
-                    Cost: ${formatMoney(b.cost_price)} | Selling: ${formatMoney(b.selling_price)} | Disc: ${formatMoney(b.discount)}<br>
+                    Qty: ${b.quantity} · Remaining: ${b.remaining_quantity}<br>
+                    Cost: ${formatMoney(b.cost_price)} · Selling: ${formatMoney(b.selling_price)} · Disc: ${formatMoney(b.discount)}<br>
                     Date: ${formatDate(b.date)}
                 `;
                 container.appendChild(div);
             });
-            // Show offline note if from cache
             if (!navigator.onLine) {
                 const note = document.createElement('div');
-                note.className = 'text-xs text-gray-400 text-center mt-2';
-                note.innerText = '⚠️ Data may be outdated (offline)';
+                note.className = 'ar-loaded-note';
+                note.textContent = '⚠️ Data may be outdated (offline)';
                 container.appendChild(note);
             }
         }
@@ -638,7 +940,6 @@
             document.getElementById('batchModal').classList.add('hidden');
         }
 
-        // Restore item (requires internet)
         async function restoreItem(archiveId) {
             if (!navigator.onLine) {
                 alert('Restoring requires internet. Please connect and try again.');
@@ -673,13 +974,15 @@
         });
         document.getElementById('loadMoreBtn').addEventListener('click', loadMore);
 
-        // Auto-refresh on reconnect
-        window.addEventListener('online', function() {
-            resetAndLoad();
-        });
+        window.addEventListener('online', function() { resetAndLoad(); });
 
         // Initial load
         resetAndLoad();
+
+        // Expose for the inline onclick on the refresh button
+        window.resetAndLoad = resetAndLoad;
+        window.closeBatchModal = closeBatchModal;
+        window.closeClaimsModal = closeClaimsModal;
     });
 </script>
 {% endblock %}

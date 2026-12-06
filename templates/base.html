@@ -2,13 +2,26 @@
 <html lang="{{ settings.language if settings else 'en' }}"
       data-theme="{{ settings.theme if settings else 'light' }}"
       data-font-size="{{ settings.font_size if settings else 'medium' }}"
-      data-font-family="{{ settings.font_family if settings else 'system' }}">
+      data-font-family="{{ settings.font_family if settings else 'system' }}"
+      data-lang="{{ settings.language if settings else 'en' }}"
+      data-currency-symbol="{{ settings.currency_symbol if settings else '₵' }}"
+      data-currency-code="{{ settings.currency_code if settings else 'GHS' }}"
+      data-date-format="{{ settings.date_format if settings else 'DD/MM/YYYY' }}"
+      data-low-stock="{{ settings.low_stock_threshold if settings else 10 }}"
+      data-cat-al="{{ app_settings.accessory_label if app_settings and app_settings.accessory_label else 'Accessories' }}"
+      data-cat-sl="{{ app_settings.screen_label if app_settings and app_settings.screen_label else 'Screens' }}"
+      data-i18n="{{ i18n_dict|tojson|forceescape }}"
+      data-ox-lang="{{ current_language if current_language else (settings.language if settings else 'en') }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>OX Smart POS</title>
+    <title>AMESS Cosmetics POS</title>
 
     <script src="{{ url_for('static', filename='js/env.js') }}"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
 
     <style>
         :root {
@@ -17,6 +30,13 @@
             --app-font-size-xs: 11px;
             --app-font-size-sm: 13px;
             --app-font-size-lg: 17px;
+            --gold: #C8A24A;
+            --gold-light: #E6C878;
+            --gold-deep: #9A7B2F;
+            --gold-gradient: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            --espresso: #16120B;
+            --ivory: #F7F4EC;
+            --font-display: "Cormorant Garamond", "Playfair Display", Georgia, "Times New Roman", serif;
         }
         html[data-font-family="system"]   { --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
         html[data-font-family="humanist"] { --app-font-family: Verdana, Tahoma, Geneva, sans-serif; }
@@ -27,50 +47,63 @@
         html[data-font-size="medium"] { --app-font-size: 15px; --app-font-size-xs: 11px; --app-font-size-sm: 13px; --app-font-size-lg: 17px; }
         html[data-font-size="large"]  { --app-font-size: 17px; --app-font-size-xs: 12px; --app-font-size-sm: 14px; --app-font-size-lg: 19px; }
         html[data-font-size="xlarge"] { --app-font-size: 19px; --app-font-size-xs: 13px; --app-font-size-sm: 16px; --app-font-size-lg: 22px; }
-        html[data-theme="dark"] { background: #0f172a; }
+        html[data-theme="dark"] { background: #0E0C08; }
     </style>
+
     <script>
-        window.APP_SETTINGS = {
-            theme:             '{{ (settings.theme if settings else "light")|e }}',
-            currencySymbol:    '{{ (settings.currency_symbol if settings else "₵")|e }}',
-            currencyCode:      '{{ (settings.currency_code if settings else "GHS")|e }}',
-            dateFormat:        '{{ (settings.date_format if settings else "DD/MM/YYYY")|e }}',
-            language:          '{{ (settings.language if settings else "en")|e }}',
-            fontSize:          '{{ (settings.font_size if settings else "medium")|e }}',
-            fontFamily:        '{{ (settings.font_family if settings else "system")|e }}',
-            lowStockThreshold: {{ (settings.low_stock_threshold if settings else 10) }}
-        };
-        window.OX_I18N = {{ i18n_dict|tojson }};
-        window.OX_LANG = '{{ current_language|e }}';
-        window.t = function (key, params) {
-            let s = (window.OX_I18N && window.OX_I18N[key]) || key;
-            if (params && typeof s === 'string') {
-                for (const k in params) s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), params[k]);
+        /* All server values come from data-* attributes on <html>.
+           Nothing here contains Jinja, so VS Code sees no red errors. */
+        (function () {
+            var root = document.documentElement;
+
+            window.APP_SETTINGS = {
+                theme:             root.getAttribute('data-theme')           || 'light',
+                currencySymbol:    root.getAttribute('data-currency-symbol') || '₵',
+                currencyCode:      root.getAttribute('data-currency-code')   || 'GHS',
+                dateFormat:        root.getAttribute('data-date-format')     || 'DD/MM/YYYY',
+                language:          root.getAttribute('data-lang')            || 'en',
+                fontSize:          root.getAttribute('data-font-size')       || 'medium',
+                fontFamily:        root.getAttribute('data-font-family')     || 'system',
+                lowStockThreshold: parseInt(root.getAttribute('data-low-stock'), 10) || 10
+            };
+
+            try {
+                window.OX_I18N = JSON.parse(root.getAttribute('data-i18n') || '{}');
+            } catch (e) {
+                window.OX_I18N = {};
             }
-            return s;
-        };
-        window.applyAppTheme = function (theme) {
-            document.documentElement.setAttribute('data-theme', theme);
-            if (theme === 'dark') {
-                document.body.classList.add('dark-theme');
-                document.body.classList.remove('light-theme');
-            } else {
-                document.body.classList.add('light-theme');
-                document.body.classList.remove('dark-theme');
-            }
-        };
-        window.applyAppTypography = function (size, family) {
-            if (size)   document.documentElement.setAttribute('data-font-size', size);
-            if (family) document.documentElement.setAttribute('data-font-family', family);
-        };
-        window.applyAppTypography(window.APP_SETTINGS.fontSize, window.APP_SETTINGS.fontFamily);
-        document.addEventListener('DOMContentLoaded', function () {
-            window.applyAppTheme(window.APP_SETTINGS.theme);
-        });
+            window.OX_LANG = root.getAttribute('data-ox-lang') || 'en';
+
+            window.t = function (key, params) {
+                let s = (window.OX_I18N && window.OX_I18N[key]) || key;
+                if (params && typeof s === 'string') {
+                    for (const k in params) s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), params[k]);
+                }
+                return s;
+            };
+            window.applyAppTheme = function (theme) {
+                document.documentElement.setAttribute('data-theme', theme);
+                if (theme === 'dark') {
+                    document.body.classList.add('dark-theme');
+                    document.body.classList.remove('light-theme');
+                } else {
+                    document.body.classList.add('light-theme');
+                    document.body.classList.remove('dark-theme');
+                }
+            };
+            window.applyAppTypography = function (size, family) {
+                if (size)   document.documentElement.setAttribute('data-font-size', size);
+                if (family) document.documentElement.setAttribute('data-font-family', family);
+            };
+            window.applyAppTypography(window.APP_SETTINGS.fontSize, window.APP_SETTINGS.fontFamily);
+            document.addEventListener('DOMContentLoaded', function () {
+                window.applyAppTheme(window.APP_SETTINGS.theme);
+            });
+        })();
     </script>
 
     <link rel="manifest" href="/static/manifest.json">
-    <meta name="theme-color" content="#00CFCF">
+    <meta name="theme-color" content="#C8A24A">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
@@ -87,8 +120,8 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js?v=112')
-                .then(() => console.log('✅ Service Worker registered (v100)'))
+            navigator.serviceWorker.register('/sw.js?v=114')
+                .then(() => console.log('✅ Service Worker registered (v114)'))
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
     </script>
@@ -97,35 +130,38 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body { height: 100%; }
         body {
-            background: #f3f4f6;
+            background: var(--ivory);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             overflow: hidden;
             transition: background 0.2s ease, color 0.2s ease;
         }
         ::-webkit-scrollbar { width: 6px; }
-        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 8px; }
-        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+        ::-webkit-scrollbar-track { background: #F1EBDA; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb { background: #CDB77E; border-radius: 8px; }
 
-        .nav-link { transition: all 0.2s ease; }
-        .nav-link:hover { background-color: #334155; }
-        .nav-link.active { background-color: #00CFCF; color: #0f172a; }
-        .dropdown-toggle { cursor: pointer; user-select: none; }
+        .nav-link { transition: all 0.2s ease; color: rgba(247, 240, 220, 0.76); text-decoration: none; }
+        .nav-link:hover { background-color: #2A2315; color: var(--gold-light); }
+        .nav-link.active { background: var(--gold-gradient); color: #1A1408; font-weight: 600; }
+        .nav-link.active i { color: #1A1408; }
+        .dropdown-toggle { cursor: pointer; user-select: none; color: rgba(247, 240, 220, 0.76); }
+        .dropdown-toggle:hover { background-color: #2A2315; color: var(--gold-light); }
         .dropdown-toggle i.fa-chevron-down { transition: transform 0.2s ease; }
         .dropdown-toggle.open i.fa-chevron-down { transform: rotate(180deg); }
         .dropdown-menu { max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
         .dropdown-menu.open { max-height: 500px; }
         .dropdown-menu a { padding-left: 2.5rem; }
 
-        .protected-badge { background-color: #ef4444; color: white; font-size: 0.6rem; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
-        .sysadmin-badge { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; font-size: 0.55rem; padding: 1px 8px; border-radius: 10px; margin-left: 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fbbf24; }
+        .protected-badge { background-color: #9A7B2F; color: #FFF8E0; font-size: 0.6rem; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
+        .sysadmin-badge { background: var(--gold-gradient); color: #1A1408; font-size: 0.55rem; padding: 1px 8px; border-radius: 10px; margin-left: 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #E6C878; }
 
         .app-container { display: flex; height: 100vh; height: 100dvh; width: 100vw; overflow: hidden; }
-        .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 40; }
+        .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.6); z-index: 40; }
         .sidebar-overlay.active { display: block; }
         .sidebar {
             position: fixed; top: 0; left: 0; width: 240px; height: 100vh; height: 100dvh;
-            z-index: 50; background: #1E293B;
-            box-shadow: 4px 0 15px rgba(0,0,0,0.2);
+            z-index: 50; background: #16120B;
+            box-shadow: 4px 0 18px rgba(0,0,0,0.35);
+            border-right: 1px solid rgba(200, 162, 74, 0.25);
             overflow-y: auto; flex-shrink: 0;
             transition: transform 0.3s ease; transform: translateX(-100%);
         }
@@ -134,7 +170,7 @@
         @media (min-width: 768px) {
             .sidebar {
                 position: relative; transform: translateX(0) !important;
-                width: 224px; min-height: 100vh; height: 100%;
+                width: 232px; min-height: 100vh; height: 100%;
                 border-radius: 0 1.5rem 1.5rem 0; flex-shrink: 0;
             }
             .sidebar-overlay { display: none !important; }
@@ -152,72 +188,70 @@
             .main-content { padding: 0.75rem; }
         }
 
-        .hamburger-btn { background: none; border: none; cursor: pointer; padding: 8px; color: #1E293B; font-size: 1.5rem; }
-        .hamburger-btn:hover { color: #00CFCF; }
-        .sidebar-close-btn { position: absolute; top: 12px; right: 12px; background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; padding: 4px 8px; border-radius: 8px; display: none; z-index: 10; }
-        .sidebar-close-btn:hover { color: white; background: #334155; }
+        .hamburger-btn { background: none; border: none; cursor: pointer; padding: 8px; color: #231C0F; font-size: 1.5rem; }
+        .hamburger-btn:hover { color: var(--gold); }
+        .sidebar-close-btn { position: absolute; top: 12px; right: 12px; background: none; border: none; color: #A8997A; font-size: 1.5rem; cursor: pointer; padding: 4px 8px; border-radius: 8px; display: none; z-index: 10; }
+        .sidebar-close-btn:hover { color: var(--gold-light); background: #2A2315; }
 
-        .topbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #ffffff; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 30; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.03); transition: background 0.2s ease, border-color 0.2s ease; }
+        .topbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #ffffff; border-bottom: 1px solid #E9E1CD; position: sticky; top: 0; z-index: 30; flex-shrink: 0; box-shadow: 0 1px 0 rgba(200,162,74,0.14), 0 2px 8px rgba(60,44,10,0.05); transition: background 0.2s ease, border-color 0.2s ease; }
         .topbar-brand { flex: 1; min-width: 0; }
-        .topbar-brand h1 { font-size: 1.05rem; font-weight: 700; color: #4f46e5; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .topbar-brand h1 { font-family: var(--font-display); font-size: 1.35rem; font-weight: 700; letter-spacing: 0.1em; color: var(--gold-deep); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .topbar-user { cursor: default; pointer-events: none; user-select: none; color: #5C5138; font-weight: 600; padding-right: 14px; }
         @media (min-width: 768px) { .topbar { padding: 8px 20px; } .hamburger-btn { display: none !important; } }
 
         .notif-wrapper { position: relative; }
-        .notif-bell { position: relative; background: #f1f5f9; border: 0; width: 40px; height: 40px; border-radius: 10px; cursor: pointer; color: #475569; font-size: 17px; transition: background 0.15s, color 0.15s; display: flex; align-items: center; justify-content: center; }
-        .notif-bell:hover { background: #e2e8f0; color: #0f172a; }
-        .notif-bell.active { background: #e0f2fe; color: #0369a1; }
+        .notif-bell { position: relative; background: #F4EEDD; border: 0; width: 40px; height: 40px; border-radius: 12px; cursor: pointer; color: #5C5138; font-size: 17px; transition: background 0.15s, color 0.15s; display: flex; align-items: center; justify-content: center; }
+        .notif-bell:hover { background: #EFE3C2; color: #231C0F; }
+        .notif-bell.active { background: #F2E4B8; color: #7A5F1F; }
         .notif-bell.ring { animation: bell-ring 0.7s ease-in-out; }
         @keyframes bell-ring { 0%, 100% { transform: rotate(0); } 15%, 45% { transform: rotate(-14deg); } 30%, 60% { transform: rotate(14deg); } 75% { transform: rotate(-6deg); } }
-        .notif-badge { position: absolute; top: -4px; right: -4px; background: #ef4444; color: white; font-size: 10px; font-weight: 700; min-width: 18px; height: 18px; border-radius: 9px; display: none; align-items: center; justify-content: center; padding: 0 4px; border: 2px solid #ffffff; line-height: 1; }
+        .notif-badge { position: absolute; top: -4px; right: -4px; background: #D64545; color: white; font-size: 10px; font-weight: 700; min-width: 18px; height: 18px; border-radius: 9px; display: none; align-items: center; justify-content: center; padding: 0 4px; border: 2px solid #ffffff; line-height: 1; }
 
-        .notif-dropdown { position: absolute; top: calc(100% + 8px); right: 0; width: 400px; max-width: calc(100vw - 24px); background: white; border-radius: 14px; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.15), 0 2px 8px rgba(15, 23, 42, 0.06); border: 1px solid #e5e7eb; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s; z-index: 100; overflow: hidden; display: flex; flex-direction: column; max-height: min(85vh, 680px); will-change: transform, opacity; overscroll-behavior: contain; }
+        .notif-dropdown { position: absolute; top: calc(100% + 8px); right: 0; width: 400px; max-width: calc(100vw - 24px); background: white; border-radius: 16px; box-shadow: 0 12px 40px rgba(40, 28, 6, 0.18), 0 2px 8px rgba(40, 28, 6, 0.08); border: 1px solid #E9E1CD; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s; z-index: 100; overflow: hidden; display: flex; flex-direction: column; max-height: min(85vh, 680px); will-change: transform, opacity; overscroll-behavior: contain; }
         .notif-dropdown.open { opacity: 1; visibility: visible; transform: translateY(0); }
-        .notif-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #f1f5f9; background: #ffffff; flex-shrink: 0; }
-        .notif-header-title { font-weight: 700; font-size: 0.9rem; color: #0f172a; display: flex; align-items: center; gap: 8px; }
-        .notif-header-title .count { background: #e0f2fe; color: #0369a1; font-size: 0.7rem; padding: 1px 7px; border-radius: 8px; font-weight: 600; }
-        .notif-clear { background: none; border: 0; color: #64748b; font-size: 0.75rem; cursor: pointer; padding: 4px 8px; border-radius: 6px; transition: background 0.15s, color 0.15s; font-weight: 500; }
-        .notif-clear:hover { background: #f1f5f9; color: #0f172a; }
+        .notif-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #F1EBDA; background: #ffffff; flex-shrink: 0; }
+        .notif-header-title { font-weight: 700; font-size: 0.9rem; color: #231C0F; display: flex; align-items: center; gap: 8px; }
+        .notif-header-title .count { background: #F2E4B8; color: #7A5F1F; font-size: 0.7rem; padding: 1px 7px; border-radius: 8px; font-weight: 600; }
+        .notif-clear { background: none; border: 0; color: #8A7D5E; font-size: 0.75rem; cursor: pointer; padding: 4px 8px; border-radius: 6px; transition: background 0.15s, color 0.15s; font-weight: 500; }
+        .notif-clear:hover { background: #F4EEDD; color: #231C0F; }
         .notif-list { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-        .notif-empty { padding: 48px 24px; text-align: center; color: #94a3b8; font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-        .notif-empty i { font-size: 2.4rem; color: #cbd5e1; }
-        .notif-item { display: flex; gap: 12px; padding: 12px 40px 12px 14px; border-bottom: 1px solid #f8fafc; position: relative; transition: background 0.15s; }
-        .notif-item:hover { background: #f8fafc; }
+        .notif-empty { padding: 48px 24px; text-align: center; color: #A89B7B; font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .notif-empty i { font-size: 2.4rem; color: #D9CDAA; }
+        .notif-item { display: flex; gap: 12px; padding: 12px 40px 12px 14px; border-bottom: 1px solid #F8F4E8; position: relative; transition: background 0.15s; }
+        .notif-item:hover { background: #FBF8F1; }
         .notif-item:last-child { border-bottom: 0; }
-        .notif-item.unread { background: #f0f9ff; }
-        .notif-item.unread:hover { background: #e0f2fe; }
-        .notif-item.unread::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; background: #00CFCF; border-radius: 0 3px 3px 0; }
-        .notif-item.persistent::after { content: '*'; position: absolute; top: 6px; right: 34px; color: #f59e0b; font-weight: 900; font-size: 20px; line-height: 1; pointer-events: none; text-shadow: 0 0 4px rgba(245, 158, 11, 0.55); }
-        .notif-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #f1f5f9; line-height: 1; }
-        .notif-item.notif-success  .notif-icon { background: #dcfce7; }
-        .notif-item.notif-warning  .notif-icon { background: #fef3c7; }
-        .notif-item.notif-error    .notif-icon { background: #fee2e2; }
-        .notif-item.notif-progress .notif-icon { background: #dbeafe; }
+        .notif-item.unread { background: #FCF6E3; }
+        .notif-item.unread:hover { background: #F8EFD0; }
+        .notif-item.unread::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; background: var(--gold); border-radius: 0 3px 3px 0; }
+        .notif-item.persistent::after { content: '*'; position: absolute; top: 6px; right: 34px; color: #C8A24A; font-weight: 900; font-size: 20px; line-height: 1; pointer-events: none; text-shadow: 0 0 4px rgba(200, 162, 74, 0.55); }
+        .notif-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #F4EEDD; line-height: 1; }
+        .notif-item.notif-success  .notif-icon { background: #DDF2E5; }
+        .notif-item.notif-warning  .notif-icon { background: #FAEBC4; }
+        .notif-item.notif-error    .notif-icon { background: #FBE0E0; }
+        .notif-item.notif-progress .notif-icon { background: #F2E4B8; }
         .notif-item.notif-progress .notif-icon i { animation: spin-icon 1.1s linear infinite; }
         @keyframes spin-icon { to { transform: rotate(360deg); } }
         .notif-body { flex: 1; min-width: 0; }
-        .notif-title { font-size: 0.85rem; font-weight: 600; color: #0f172a; margin-bottom: 2px; line-height: 1.3; }
-        .notif-msg { font-size: 0.8rem; color: #475569; line-height: 1.4; word-wrap: break-word; }
-        .notif-time { font-size: 0.68rem; color: #94a3b8; margin-top: 5px; }
-        .notif-progress { margin-top: 8px; height: 4px; background: #e2e8f0; border-radius: 2px; overflow: hidden; }
-        .notif-progress-fill { height: 100%; background: linear-gradient(90deg, #00CFCF, #0ea5e9); border-radius: 2px; transition: width 0.5s ease; width: 0; }
-        .notif-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: #cbd5e1; font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: background 0.15s, color 0.15s, opacity 0.15s; font-family: Arial, sans-serif; }
+        .notif-title { font-size: 0.85rem; font-weight: 600; color: #231C0F; margin-bottom: 2px; line-height: 1.3; }
+        .notif-msg { font-size: 0.8rem; color: #5C5138; line-height: 1.4; word-wrap: break-word; }
+        .notif-time { font-size: 0.68rem; color: #A89B7B; margin-top: 5px; }
+        .notif-progress { margin-top: 8px; height: 4px; background: #EADFC0; border-radius: 2px; overflow: hidden; }
+        .notif-progress-fill { height: 100%; background: linear-gradient(90deg, #E6C878, #C8A24A); border-radius: 2px; transition: width 0.5s ease; width: 0; }
+        .notif-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: #CDBE98; font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: background 0.15s, color 0.15s, opacity 0.15s; font-family: Arial, sans-serif; }
         .notif-item:hover .notif-close, .notif-item.persistent .notif-close { opacity: 1; }
         @media (hover: none) { .notif-close { opacity: 1; } }
-        .notif-close:hover { background: #f1f5f9; color: #475569; }
+        .notif-close:hover { background: #F4EEDD; color: #5C5138; }
         @media (min-width: 641px) { .notif-dropdown { max-height: min(85vh, 680px, calc(100vh - 80px)); } }
         @media (max-width: 640px) { .notif-dropdown { position: fixed; top: 62px; left: 8px; right: 8px; width: auto; max-width: none; min-height: 140px; max-height: calc(100dvh - 78px - env(safe-area-inset-bottom, 0px)); transform: translateY(-4px); } .notif-dropdown.open { transform: translateY(0); } }
         @supports not (height: 100dvh) { @media (max-width: 640px) { .notif-dropdown { max-height: calc(100vh - 78px - env(safe-area-inset-bottom, 0px)); } } }
         @media (max-height: 500px) { .notif-dropdown { position: fixed; top: 56px; left: 12px; right: 12px; width: auto; max-width: none; min-height: 0; max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px)); } }
         @supports not (height: 100dvh) { @media (max-height: 500px) { .notif-dropdown { max-height: calc(100vh - 64px - env(safe-area-inset-bottom, 0px)); } } }
 
-        .user-chip { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #f1f5f9; border-radius: 10px; font-size: 0.8rem; color: #334155; font-weight: 500; white-space: nowrap; text-decoration: none; cursor: default; }
-        /* .user-chip:hover — disabled in Phase 4 (chip is now plain text) */
-        /* .user-chip:active — disabled in Phase 4 */
-        .user-chip i { color: #00CFCF; font-size: 1.1rem; }
+        .user-chip { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #F4EEDD; border-radius: 10px; font-size: 0.8rem; color: #5C5138; font-weight: 500; white-space: nowrap; text-decoration: none; cursor: default; }
+        .user-chip i { color: var(--gold); font-size: 1.1rem; }
         @media (max-width: 480px) { .user-chip span { display: none; } .user-chip { padding: 6px 8px; } }
 
-        /* ===== CORRECTED LAYOUT WRAPPERS ===== */
         .main-content-wrapper {
             flex: 1; display: flex; flex-direction: column;
             height: 100vh; height: 100dvh; width: 100%; min-width: 0; overflow: hidden;
@@ -229,161 +263,141 @@
         }
 
         footer {
-            background: #1E293B; color: #9ca3af;
+            background: #16120B; color: #A8997A;
             text-align: center; padding: 4px 8px;
             font-size: 0.55rem; flex-shrink: 0;
-            border-top: 1px solid #334155;
-            line-height: 1.4; font-weight: 500; z-index: 5;
+            border-top: 1px solid rgba(200, 162, 74, 0.3);
+            line-height: 1.4; font-weight: 500; letter-spacing: 0.04em; z-index: 5;
         }
-        footer a { color: #6b8cae; text-decoration: underline; font-weight: 600; }
-        footer a:hover { color: #ffffff; }
+        footer a { color: var(--gold); text-decoration: underline; font-weight: 600; }
+        footer a:hover { color: var(--gold-light); }
 
         .settings-link { border-left: 3px solid transparent; transition: all 0.3s ease; }
-        .settings-link:hover { border-left-color: #f59e0b; }
-        .settings-link i { color: #f59e0b; }
-        .settings-link .settings-badge { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; font-size: 0.5rem; padding: 1px 6px; border-radius: 8px; margin-left: auto; font-weight: 700; text-transform: uppercase; }
+        .settings-link:hover { border-left-color: var(--gold); }
+        .settings-link i { color: var(--gold); }
+        .settings-link .settings-badge { background: var(--gold-gradient); color: #1A1408; font-size: 0.5rem; padding: 1px 6px; border-radius: 8px; margin-left: auto; font-weight: 700; text-transform: uppercase; }
 
-        #installPasswordModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; align-items: center; justify-content: center; padding: 16px; }
+        #installPasswordModal { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.65); z-index: 1000; align-items: center; justify-content: center; padding: 16px; }
         #installPasswordModal.active { display: flex; }
-        .install-modal-box { background: white; border-radius: 1rem; padding: 2rem; max-width: 400px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
-        .install-modal-box input { width: 100%; padding: 0.75rem; border: 1px solid #ccc; border-radius: 0.5rem; margin: 1rem 0; }
+        .install-modal-box { background: white; border-radius: 1rem; padding: 2rem; max-width: 400px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.35); border-top: 4px solid var(--gold); }
+        .install-modal-box input { width: 100%; padding: 0.75rem; border: 1px solid #DDD2B6; border-radius: 0.5rem; margin: 1rem 0; }
         .install-modal-box .btn-row { display: flex; gap: 1rem; justify-content: flex-end; }
         .install-modal-box .btn-row button { padding: 0.5rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-weight: 600; }
-        .install-modal-box .btn-row .cancel-btn { background: #e5e7eb; color: #1f2937; }
-        .install-modal-box .btn-row .confirm-btn { background: #00CFCF; color: white; }
-        .install-modal-box .error-msg { color: #ef4444; font-size: 0.875rem; margin-top: -0.5rem; display: none; }
+        .install-modal-box .btn-row .cancel-btn { background: #EFE9D8; color: #231C0F; }
+        .install-modal-box .btn-row .confirm-btn { background: var(--gold-gradient); color: #1A1408; }
+        .install-modal-box .error-msg { color: #D64545; font-size: 0.875rem; margin-top: -0.5rem; display: none; }
         .install-modal-box .error-msg.show { display: block; }
 
-        #pinLockScreen { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 2000; align-items: center; justify-content: center; flex-direction: column; color: white; }
+        #pinLockScreen { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.9); z-index: 2000; align-items: center; justify-content: center; flex-direction: column; color: white; }
         #pinLockScreen.active { display: flex; }
-        .pin-lock-box { background: white; border-radius: 1.5rem; padding: 2rem 1.5rem; max-width: 360px; width: 90%; text-align: center; color: #1f2937; box-shadow: 0 30px 80px rgba(0,0,0,0.5); }
-        .pin-lock-box h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.5rem; color: #00CFCF; }
-        .pin-lock-box p { color: #6b7280; font-size: 0.9rem; margin-bottom: 1.5rem; }
+        .pin-lock-box { background: white; border-radius: 1.5rem; padding: 2rem 1.5rem; max-width: 360px; width: 90%; text-align: center; color: #231C0F; box-shadow: 0 30px 80px rgba(0,0,0,0.55); border-top: 4px solid var(--gold); }
+        .pin-lock-box h2 { font-family: var(--font-display); font-size: 1.7rem; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 0.5rem; color: var(--gold-deep); }
+        .pin-lock-box p { color: #8A7D5E; font-size: 0.9rem; margin-bottom: 1.5rem; }
         .pin-dots { display: flex; gap: 0.75rem; justify-content: center; margin: 1.5rem 0; }
-        .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #d1d5db; background: white; transition: all 0.2s; }
-        .pin-dot.filled { background: #00CFCF; border-color: #00CFCF; }
-        .pin-error { color: #ef4444; font-size: 0.875rem; min-height: 1.5rem; margin-bottom: 0.5rem; }
+        .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #D9CDAA; background: white; transition: all 0.2s; }
+        .pin-dot.filled { background: var(--gold); border-color: var(--gold); }
+        .pin-error { color: #D64545; font-size: 0.875rem; min-height: 1.5rem; margin-bottom: 0.5rem; }
         .pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-top: 1rem; }
-        .pin-key { padding: 1rem; background: #f3f4f6; border: none; border-radius: 0.75rem; font-size: 1.5rem; font-weight: 600; cursor: pointer; transition: background 0.15s; color: #1f2937; }
-        .pin-key:hover  { background: #e5e7eb; }
-        .pin-key:active { background: #d1d5db; }
-        .pin-key.clear  { background: #fef2f2; color: #ef4444; }
-        .pin-key.clear:hover { background: #fee2e2; }
+        .pin-key { padding: 1rem; background: #F4EEDD; border: none; border-radius: 0.75rem; font-size: 1.5rem; font-weight: 600; cursor: pointer; transition: background 0.15s; color: #231C0F; }
+        .pin-key:hover  { background: #EFE3C2; }
+        .pin-key:active { background: #E6D6A6; }
+        .pin-key.clear  { background: #FBE9E9; color: #D64545; }
+        .pin-key.clear:hover { background: #F8D6D6; }
         .pin-key.empty  { background: transparent; pointer-events: none; }
 
-        /* DARK THEME */
-        body.dark-theme { background: #0f172a !important; color: #e2e8f0 !important; }
-        body.dark-theme .topbar { background: #1e293b !important; border-color: #334155 !important; }
-        body.dark-theme .topbar-brand h1 { color: #a5b4fc !important; }
-        body.dark-theme .hamburger-btn   { color: #e2e8f0 !important; }
-        body.dark-theme .notif-bell { background: #334155 !important; color: #cbd5e1 !important; }
-        body.dark-theme .notif-bell:hover  { background: #475569 !important; color: #f8fafc !important; }
-        body.dark-theme .notif-bell.active { background: #0c4a6e !important; color: #bae6fd !important; }
-        body.dark-theme .notif-dropdown { background: #1e293b !important; border-color: #334155 !important; }
-        body.dark-theme .notif-header { background: #1e293b !important; border-color: #334155 !important; }
-        body.dark-theme .notif-header-title { color: #e2e8f0 !important; }
-        body.dark-theme .notif-header-title .count { background: #0c4a6e !important; color: #bae6fd !important; }
-        body.dark-theme .notif-clear { color: #94a3b8 !important; }
-        body.dark-theme .notif-clear:hover { background: #334155 !important; color: #e2e8f0 !important; }
-        body.dark-theme .notif-item        { border-color: #1e293b !important; }
-        body.dark-theme .notif-item:hover  { background: #0f172a !important; }
-        body.dark-theme .notif-item.unread { background: #0c2340 !important; }
-        body.dark-theme .notif-title       { color: #e2e8f0 !important; }
-        body.dark-theme .notif-msg         { color: #94a3b8 !important; }
-        body.dark-theme .notif-time        { color: #64748b !important; }
-        body.dark-theme .notif-icon        { background: #334155 !important; }
-        body.dark-theme .notif-progress    { background: #334155 !important; }
-        body.dark-theme .notif-close       { color: #64748b !important; }
-        body.dark-theme .notif-close:hover { background: #334155 !important; color: #e2e8f0 !important; }
-        body.dark-theme .notif-empty       { color: #64748b !important; }
-        body.dark-theme .notif-empty i     { color: #475569 !important; }
-        body.dark-theme .notif-item.persistent::after { color: #fbbf24 !important; }
-        body.dark-theme .user-chip { background: #334155 !important; color: #cbd5e1 !important; }
-        body.dark-theme .user-chip:hover { background: #475569 !important; color: #f8fafc !important; }
-        body.dark-theme .user-chip i { color: #67e8f9 !important; }
-        body.dark-theme .main-content { background: #0f172a !important; }
-        body.dark-theme .mobile-header, body.dark-theme footer { background: #0b1220 !important; }
-        body.dark-theme .bg-white, body.dark-theme .bg-gray-50, body.dark-theme .bg-gray-100 { background-color: #1e293b !important; color: #e2e8f0 !important; }
+        body.dark-theme { background: #0E0C08 !important; color: #EFE6D0 !important; }
+        body.dark-theme .topbar { background: #17130D !important; border-color: #34291A !important; }
+        body.dark-theme .topbar-brand h1 { color: #E6C878 !important; }
+        body.dark-theme .topbar-user { color: #CDBE98 !important; }
+        body.dark-theme .hamburger-btn   { color: #EFE6D0 !important; }
+        body.dark-theme .notif-bell { background: #2A2216 !important; color: #CDBE98 !important; }
+        body.dark-theme .notif-bell:hover  { background: #3A2F1C !important; color: #F8F3E4 !important; }
+        body.dark-theme .notif-bell.active { background: #3A2F1C !important; color: #E6C878 !important; }
+        body.dark-theme .notif-badge { border-color: #17130D !important; }
+        body.dark-theme .notif-dropdown { background: #1A150E !important; border-color: #34291A !important; }
+        body.dark-theme .notif-header { background: #1A150E !important; border-color: #34291A !important; }
+        body.dark-theme .notif-header-title { color: #EFE6D0 !important; }
+        body.dark-theme .notif-header-title .count { background: #3A2F14 !important; color: #E6C878 !important; }
+        body.dark-theme .notif-clear { color: #A8997A !important; }
+        body.dark-theme .notif-clear:hover { background: #2A2216 !important; color: #EFE6D0 !important; }
+        body.dark-theme .notif-item        { border-color: #1A150E !important; }
+        body.dark-theme .notif-item:hover  { background: #0E0C08 !important; }
+        body.dark-theme .notif-item.unread { background: #261E0E !important; }
+        body.dark-theme .notif-title       { color: #EFE6D0 !important; }
+        body.dark-theme .notif-msg         { color: #A8997A !important; }
+        body.dark-theme .notif-time        { color: #857757 !important; }
+        body.dark-theme .notif-icon        { background: #2A2216 !important; }
+        body.dark-theme .notif-progress    { background: #2A2216 !important; }
+        body.dark-theme .notif-close       { color: #857757 !important; }
+        body.dark-theme .notif-close:hover { background: #2A2216 !important; color: #EFE6D0 !important; }
+        body.dark-theme .notif-empty       { color: #857757 !important; }
+        body.dark-theme .notif-empty i     { color: #4A3C24 !important; }
+        body.dark-theme .notif-item.persistent::after { color: #E6C878 !important; }
+        body.dark-theme .user-chip { background: #2A2216 !important; color: #CDBE98 !important; }
+        body.dark-theme .user-chip:hover { background: #3A2F1C !important; color: #F8F3E4 !important; }
+        body.dark-theme .user-chip i { color: #E6C878 !important; }
+        body.dark-theme .main-content { background: #0E0C08 !important; }
+        body.dark-theme .mobile-header, body.dark-theme footer { background: #0A0805 !important; }
+        body.dark-theme .bg-white, body.dark-theme .bg-gray-50, body.dark-theme .bg-gray-100 { background-color: #1A150E !important; color: #EFE6D0 !important; }
 
-        /* ===== PHASE3 DARK MODE — text readability fixes ===== */
-
-        /* Tables */
-        body.dark-theme table { color: #e2e8f0 !important; }
-        body.dark-theme thead { background: #1e293b !important; }
-        body.dark-theme th { color: #cbd5e1 !important; border-color: #334155 !important; background: #1e293b !important; }
-        body.dark-theme td { color: #e2e8f0 !important; border-color: #334155 !important; }
+        body.dark-theme table { color: #EFE6D0 !important; }
+        body.dark-theme thead { background: #0A0805 !important; }
+        body.dark-theme th { color: #E6C878 !important; border-color: #34291A !important; background: #0A0805 !important; }
+        body.dark-theme td { color: #EFE6D0 !important; border-color: #34291A !important; }
         body.dark-theme tbody tr { background: transparent !important; }
-        body.dark-theme tbody tr:nth-child(even) { background: #162032 !important; }
-        body.dark-theme tbody tr:hover { background: #1e293b !important; }
+        body.dark-theme tbody tr:nth-child(even) { background: #15110B !important; }
+        body.dark-theme tbody tr:hover { background: #1F190F !important; }
 
-        /* Forms */
         body.dark-theme input:not([type="checkbox"]):not([type="radio"]),
         body.dark-theme textarea,
         body.dark-theme select {
-            background: #0f172a !important;
-            color: #e2e8f0 !important;
-            border-color: #334155 !important;
+            background: #120F09 !important;
+            color: #EFE6D0 !important;
+            border-color: #3A2E1D !important;
         }
         body.dark-theme input::placeholder,
-        body.dark-theme textarea::placeholder { color: #64748b !important; }
-        body.dark-theme label { color: #cbd5e1 !important; }
+        body.dark-theme textarea::placeholder { color: #857757 !important; }
+        body.dark-theme label { color: #CDBE98 !important; }
 
-        /* Cards & content areas */
-        body.dark-theme .card { background: #1e293b !important; color: #e2e8f0 !important; border-color: #334155 !important; }
-        body.dark-theme .card-header { background: #0f172a !important; border-color: #334155 !important; color: #f1f5f9 !important; }
-        body.dark-theme .card-body { color: #e2e8f0 !important; }
+        body.dark-theme .card { background: #1A150E !important; color: #EFE6D0 !important; border-color: #34291A !important; }
+        body.dark-theme .card-header { background: #0E0C08 !important; border-color: #34291A !important; color: #F8F3E4 !important; }
+        body.dark-theme .card-body { color: #EFE6D0 !important; }
 
-        /* Headings */
         body.dark-theme h1, body.dark-theme h2, body.dark-theme h3,
-        body.dark-theme h4, body.dark-theme h5, body.dark-theme h6 { color: #f1f5f9 !important; }
+        body.dark-theme h4, body.dark-theme h5, body.dark-theme h6 { color: #F8F3E4 !important; }
 
-        /* Tailwind gray text overrides */
         body.dark-theme .text-gray-500,
-        body.dark-theme .text-gray-600,
+        body.dark-theme .text-gray-600 { color: #A8997A !important; }
         body.dark-theme .text-gray-700,
-        body.dark-theme .text-gray-800 { color: #94a3b8 !important; }
+        body.dark-theme .text-gray-800 { color: #EFE6D0 !important; }
+        body.dark-theme .text-gray-400 { color: #857757 !important; }
         body.dark-theme .text-gray-900,
-        body.dark-theme .text-black { color: #e2e8f0 !important; }
+        body.dark-theme .text-black { color: #F8F3E4 !important; }
+        body.dark-theme .text-indigo-600, body.dark-theme .text-indigo-700 { color: #E6C878 !important; }
+        body.dark-theme .text-amber-600, body.dark-theme .text-amber-500 { color: #E6C878 !important; }
+        body.dark-theme .border, body.dark-theme .border-gray-100, body.dark-theme .border-gray-200, body.dark-theme .border-gray-300 { border-color: #34291A !important; }
+        body.dark-theme .shadow, body.dark-theme .shadow-sm, body.dark-theme .shadow-md, body.dark-theme .shadow-lg, body.dark-theme .shadow-xl { box-shadow: 0 2px 12px rgba(0,0,0,0.6) !important; }
 
-        /* Batch lists */
         body.dark-theme .batch-item,
         body.dark-theme .batch-row,
-        body.dark-theme .batch-card { background: #1e293b !important; color: #e2e8f0 !important; border-color: #334155 !important; }
-        body.dark-theme .batch-badge { background: #334155 !important; color: #cbd5e1 !important; }
+        body.dark-theme .batch-card { background: #1A150E !important; color: #EFE6D0 !important; border-color: #34291A !important; }
+        body.dark-theme .batch-badge { background: #2A2216 !important; color: #CDBE98 !important; }
+        body.dark-theme .batch-group-header { background-color: #1A150E !important; border-color: #34291A !important; }
+        body.dark-theme .batch-group-body { background-color: #0E0C08 !important; }
 
-        /* Modals & dropdowns */
         body.dark-theme .modal,
         body.dark-theme .modal-content,
-        body.dark-theme .dropdown-menu { background: #1e293b !important; color: #e2e8f0 !important; border-color: #334155 !important; }
+        body.dark-theme .dropdown-menu { background: #1A150E !important; color: #EFE6D0 !important; border-color: #34291A !important; }
         body.dark-theme .modal-header,
-        body.dark-theme .modal-footer { border-color: #334155 !important; }
+        body.dark-theme .modal-footer { border-color: #34291A !important; }
 
-        /* Sidebar labels */
-        body.dark-theme .sidebar, body.dark-theme .nav-section-label { color: #cbd5e1 !important; }
-        body.dark-theme .nav-item { color: #cbd5e1 !important; }
-        body.dark-theme .nav-item:hover { color: #f1f5f9 !important; background: #1e293b !important; }
+        body.dark-theme .sidebar { background: #0A0805 !important; color: #CDBE98 !important; }
+        body.dark-theme .nav-section-label { color: #CDBE98 !important; }
+        body.dark-theme .nav-item { color: #CDBE98 !important; }
+        body.dark-theme .nav-item:hover { color: #E6C878 !important; background: #1A150E !important; }
+        body.dark-theme .sidebar-user { background: #17130D !important; }
 
-        /* Toast text */
-        body.dark-theme .toast, body.dark-theme .toast-msg { color: #e2e8f0 !important; }
-        body.dark-theme .text-gray-800, body.dark-theme .text-gray-700 { color: #e2e8f0 !important; }
-        body.dark-theme .text-gray-600, body.dark-theme .text-gray-500 { color: #94a3b8 !important; }
-        body.dark-theme .text-gray-400 { color: #64748b !important; }
-        body.dark-theme .text-indigo-600, body.dark-theme .text-indigo-700 { color: #a5b4fc !important; }
-        body.dark-theme .text-amber-600, body.dark-theme .text-amber-500 { color: #fcd34d !important; }
-        body.dark-theme .border, body.dark-theme .border-gray-100, body.dark-theme .border-gray-200, body.dark-theme .border-gray-300 { border-color: #334155 !important; }
-        body.dark-theme input, body.dark-theme select, body.dark-theme textarea { background-color: #1e293b !important; color: #e2e8f0 !important; border-color: #334155 !important; }
-        body.dark-theme input::placeholder { color: #64748b !important; }
-        body.dark-theme table, body.dark-theme th, body.dark-theme td { color: #e2e8f0 !important; border-color: #334155 !important; }
-        body.dark-theme .shadow, body.dark-theme .shadow-sm, body.dark-theme .shadow-md, body.dark-theme .shadow-lg, body.dark-theme .shadow-xl { box-shadow: 0 2px 12px rgba(0,0,0,0.55) !important; }
-        body.dark-theme .sidebar { background: #0b1220 !important; }
-
-        body.dark-theme .text-gray-900, body.dark-theme .text-black { color: #f8fafc !important; }
-        body.dark-theme .bg-white { background-color: #1e293b !important; color: #e2e8f0 !important; }
-        body.dark-theme table th { background-color: #0f172a !important; color: #94a3b8 !important; }
-        body.dark-theme .batch-group-header { background-color: #1e293b !important; border-color: #334155 !important; }
-        body.dark-theme .batch-group-body { background-color: #0f172a !important; }
-        body.dark-theme input[type="text"] { color: #e2e8f0 !important; }
-
+        body.dark-theme .toast, body.dark-theme .toast-msg { color: #EFE6D0 !important; }
 
         html, body { font-family: var(--app-font-family) !important; }
         body { font-size: var(--app-font-size) !important; }
@@ -394,45 +408,49 @@
         .text-xl   { font-size: calc(var(--app-font-size) * 1.33) !important; }
         .text-2xl  { font-size: calc(var(--app-font-size) * 1.60) !important; }
         .text-3xl  { font-size: calc(var(--app-font-size) * 2.00) !important; }
+        .brand-name, .topbar-brand h1, .pin-lock-box h2 { font-family: var(--font-display) !important; }
     </style>
 
-<script>
-window.CAT_LABELS = (function() {
-  var al = {{ (app_settings.accessory_label if app_settings and app_settings.accessory_label else 'Accessories')|tojson }};
-  var sl = {{ (app_settings.screen_label    if app_settings and app_settings.screen_label    else 'Screens')|tojson }};
-  function sing(w) {
-    if (/ies$/i.test(w)) return w.replace(/ies$/i, 'y');
-    if (/s$/i.test(w) && !/ss$/i.test(w)) return w.slice(0, -1);
-    return w;
-  }
-  return { al: al, sl: sl, alSing: sing(al), slSing: sing(sl) };
-})();
-</script>
+    <script>
+        /* CAT_LABELS — read from data-* attributes on <html>.
+           No Jinja inside this block, so no red VS Code errors. */
+        (function () {
+            var root = document.documentElement;
+            var al = (root.getAttribute('data-cat-al') || 'Accessories').trim();
+            var sl = (root.getAttribute('data-cat-sl') || 'Screens').trim();
+            function sing(w) {
+                if (/ies$/i.test(w)) return w.replace(/ies$/i, 'y');
+                if (/s$/i.test(w) && !/ss$/i.test(w)) return w.slice(0, -1);
+                return w;
+            }
+            window.CAT_LABELS = { al: al, sl: sl, alSing: sing(al), slSing: sing(sl) };
+        })();
+    </script>
 
-<style>
-body { opacity: 0; transition: opacity 0.15s ease-out; }
-body.app-loaded { opacity: 1; }
-</style>
-<script>
-window.addEventListener('load', function() { document.body.classList.add('app-loaded'); });
-</script>
+    <style>
+        body { opacity: 0; transition: opacity 0.15s ease-out; }
+        body.app-loaded { opacity: 1; }
+    </style>
+    <script>
+        window.addEventListener('load', function () { document.body.classList.add('app-loaded'); });
+    </script>
 </head>
 <body>
 
-<div id="global-boot-loader" style="position:fixed; inset:0; background:#f3f4f6; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-    <div style="width:56px; height:56px; border:4px solid #cbd5e1; border-top-color:#00CFCF; border-radius:50%; animation:spin 0.8s linear infinite; margin-bottom:20px;"></div>
-    <div style="font-weight:700; color:#1f2937; font-size:1.1rem;">Loading System...</div>
+<div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+    <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:spin 0.8s linear infinite; margin-bottom:20px;"></div>
+    <div style="font-family:var(--font-display); font-weight:700; letter-spacing:0.18em; color:#9A7B2F; font-size:1.5rem;">AMESS COSMETICS</div>
+    <div style="font-size:0.75rem; color:#8A7D5E; margin-top:6px; letter-spacing:0.08em;">Loading system…</div>
 </div>
 <style>@keyframes spin { to { transform: rotate(360deg); } }</style>
 <script>
-    window.addEventListener('load', function() {
-        setTimeout(function() {
+    window.addEventListener('load', function () {
+        setTimeout(function () {
             var l = document.getElementById('global-boot-loader');
-            if (l) { l.style.opacity = '0'; l.style.transition = 'opacity 0.3s ease'; setTimeout(function() { l.remove(); }, 300); }
+            if (l) { l.style.opacity = '0'; l.style.transition = 'opacity 0.3s ease'; setTimeout(function () { l.remove(); }, 300); }
         }, 500);
     });
 </script>
-
 
 <!-- PIN LOCK -->
 <div id="pinLockScreen">
@@ -473,15 +491,16 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             <i class="fas fa-times"></i>
         </button>
 
-        <div class="px-4 py-5 sidebar-content">
-            <h2 class="text-xl font-bold text-white">🧾 TOMFRIMP MOBICOM</h2>
-            <p class="text-xs text-gray-400 mt-1">OX SMART INVENTORY & POS SYSTEM</p>
+        <div class="px-4 py-5 sidebar-content" style="padding: 22px 18px 18px; border-bottom: 1px solid rgba(200,162,74,0.22); margin-bottom: 14px;">
+            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.14em; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A;">AMESS</h2>
+            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.42em; margin-top: 2px; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A; font-size: 0.95rem;">COSMETICS</h2>
+            <p class="text-xs mt-1" style="color: #A8997A; letter-spacing: 0.18em; margin-top: 6px;">BEAUTY INVENTORY &amp; POS SYSTEM</p>
         </div>
 
         {% if current_user %}
-        <div class="mx-3 mb-4 p-2 bg-[#273449] rounded-xl">
+        <div class="mx-3 mb-4 p-2 rounded-xl" style="background: #241D10; border: 1px solid rgba(200,162,74,0.25);">
             <div class="flex items-center gap-2 text-white text-sm">
-                <i class="fas fa-user-circle text-lg"></i>
+                <i class="fas fa-user-circle text-lg" style="color:#E6C878;"></i>
                 <span class="font-semibold truncate">{{ current_user.username }}</span>
                 {% if current_user.username.lower() == 'oxbee' %}
                 <span class="sysadmin-badge">⭐ Sys Admin</span>
@@ -490,34 +509,34 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                 <span class="protected-badge">Admin</span>
                 {% endif %}
             </div>
-            <div class="text-xs text-[#00CFCF] mt-1">Role: {{ current_user.role }}</div>
+            <div class="text-xs mt-1" style="color: #E6C878;">Role: {{ current_user.role }}</div>
         </div>
         {% endif %}
 
         <nav class="flex-1 px-2 space-y-1 overflow-y-auto pb-4">
             {% if current_user and current_user.role == 'admin' %}
-            <a href="/" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-tachometer-alt w-5"></i> {{ t('nav.dashboard') }}
             </a>
             {% endif %}
-            <a href="/sales" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/sales" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-cash-register w-5"></i> {{ t('nav.sales_acc') }}
             </a>
-            <a href="/products" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/products" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-boxes w-5"></i> {{ t('nav.products_acc') }}
             </a>
-            <a href="/today-sales" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/today-sales" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-chart-line w-5"></i> {{ t('nav.today_acc') }}
             </a>
             {% if current_user and current_user.role == 'admin' %}
-            <a href="/analytics" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/analytics" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-chart-pie w-5"></i> {{ t('nav.analytics') }}
             </a>
-            <a href="/preview-data" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/preview-data" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-table w-4 text-center"></i>
                 <span>Excel Preview</span>
             </a>
-            <a href="/archive" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/archive" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-archive w-5"></i> {{ t('nav.archive') }}
             </a>
             {% endif %}
@@ -526,20 +545,20 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             {% set _scr_label = (app_settings.screen_label if app_settings and app_settings.screen_label else t('nav.screens')) %}
             {% if _show_screen %}
             <div class="mt-2">
-                <div class="dropdown-toggle flex items-center justify-between px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm" onclick="toggleDropdown(this)">
+                <div class="dropdown-toggle flex items-center justify-between px-3 py-2 rounded-lg transition text-sm" onclick="toggleDropdown(this)">
                     <span class="flex items-center gap-3">
-                        <i class="fas fa-mobile-alt w-5"></i> {{ _scr_label }}
+                        <i class="fas fa-pump-soap w-5"></i> {{ _scr_label }}
                     </span>
                     <i class="fas fa-chevron-down text-xs"></i>
                 </div>
                 <div class="dropdown-menu space-y-1 pl-2">
-                    <a href="/sales/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+                    <a href="/sales/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                         <i class="fas fa-cash-register w-5"></i> {{ t('nav.sales_scr') }}
                     </a>
-                    <a href="/products/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+                    <a href="/products/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                         <i class="fas fa-boxes w-5"></i> {{ t('nav.products_scr') }}
                     </a>
-                    <a href="/today-sales/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+                    <a href="/today-sales/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                         <i class="fas fa-chart-line w-5"></i> {{ t('nav.today_scr') }}
                     </a>
                 </div>
@@ -547,50 +566,49 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             {% endif %}
 
             {% if current_user and current_user.role == 'admin' %}
-            <div class="border-t border-gray-700 my-2"></div>
-            <div class="text-xs text-gray-500 uppercase px-3 py-1">Admin</div>
+            <div style="border-top: 1px solid rgba(200,162,74,0.2); margin: 8px 0;"></div>
+            <div class="text-xs uppercase px-3 py-1" style="color: #9A7B2F; letter-spacing: 0.18em;">Admin</div>
             {% endif %}
 
             {% if current_user %}
-            <a href="/claims" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/claims" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-clipboard-list w-5"></i> {{ t('nav.claims') }}
-                <span class="text-xs text-yellow-400 ml-auto">⚠️</span>
+                <span class="text-xs ml-auto" style="color:#E6C878;">⚠️</span>
             </a>
             {% endif %}
 
             {% if current_user and current_user.role == 'admin' %}
-            <a href="/logs" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/logs" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-history w-5"></i> {{ t('nav.logs') }}
-                <span class="text-xs text-blue-400 ml-auto">📋</span>
+                <span class="text-xs ml-auto">📋</span>
             </a>
-            <a href="/purchases" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/purchases" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-shopping-cart w-5"></i> {{ t('nav.purchases_acc') }}
             </a>
-            <a href="/purchases/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            {% if _show_screen %}
+            <a href="/purchases/screens" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-shopping-cart w-5"></i> {{ t('nav.purchases_scr') }}
             </a>
-            <a href="/inventory/import" target="_blank" onclick="if(window.oxShowOpening) window.oxShowOpening();" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            {% endif %}
+            <a href="/inventory/import" target="_blank" onclick="if(window.oxShowOpening) window.oxShowOpening();" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-file-import w-5"></i> {{ t('nav.import') }}
             </a>
-            <a href="/admin/users" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <a href="/admin/users" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-users-cog w-5"></i> {{ t('nav.users') }}
             </a>
             {% endif %}
 
             {% if current_user %}
-            <div class="border-t border-gray-700 my-2"></div>
-            <a href="/settings" onclick="if(window.oxShowOpening) window.oxShowOpening();" class="nav-link settings-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
+            <div style="border-top: 1px solid rgba(200,162,74,0.2); margin: 8px 0;"></div>
+            <a href="/settings" onclick="if(window.oxShowOpening) window.oxShowOpening();" class="nav-link settings-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-cog w-5"></i> {{ t('nav.settings') }}
-            </a>
-            <a href="/offline/?autologin=1" class="nav-link settings-link flex items-center gap-3 px-3 py-2 rounded-lg text-gray-300 hover:bg-[#334155] transition text-sm">
-                <i class="fas fa-mobile-alt w-5"></i> {{ t('nav.offline') }}
             </a>
             {% endif %}
 
             {% if current_user %}
             <div class="mt-4 flex flex-col gap-2 px-3 py-1">
                 <div class="flex items-center gap-2">
-                    <span id="pending-badge" class="text-xs text-yellow-300 bg-gray-700 px-2 py-0.5 rounded-full" style="display:none;"></span>
+                    <span id="pending-badge" class="text-xs px-2 py-0.5 rounded-full" style="display:none; background:#2A2315; color:#E6C878;"></span>
                 </div>
                 <button id="installAppBtn" class="text-xs bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md transition hidden">
                     <i class="fas fa-download mr-1"></i> {{ t('nav.install_app') }}
@@ -601,15 +619,16 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             </div>
 
             <div class="pt-4 pb-2">
-                <button onclick="openCalculator(event)" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2 text-sm mb-2">🧮 Calculator</button>
-                <button onclick="logout()" class="w-full bg-amber-500 hover:bg-amber-600 text-black font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2 text-sm">
+                <button onclick="openCalculator(event)" class="w-full font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2 text-sm mb-2" style="background:#2A2315; color:#E6C878; border:1px solid rgba(200,162,74,0.35);">🧮 Calculator</button>
+                <button onclick="logout()" class="w-full font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2 text-sm" style="background:linear-gradient(135deg,#E6C878 0%,#C8A24A 55%,#A98433 100%); color:#1A1408;">
                     <i class="fas fa-sign-out-alt"></i> {{ t('nav.logout') }}
                 </button>
             </div>
             {% endif %}
 
-            <a href="#" id="forceRefreshBtn" onclick="forceSystemRefresh(event)" 
-               class="flex items-center gap-3 px-4 py-3 text-sm font-medium text-amber-600 hover:bg-amber-50 rounded-lg transition-colors mt-2 border-t border-gray-100">
+            <a href="#" id="forceRefreshBtn" onclick="forceSystemRefresh(event)"
+               class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg transition-colors mt-2"
+               style="color:#C8A24A; border-top:1px solid rgba(200,162,74,0.2);">
                 <span class="text-lg">🔄</span>
                 <span>Refresh System</span>
             </a>
@@ -632,21 +651,17 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                 }, 300);
             }
             </script>
-
-            <!-- ghost profile chip removed (Phase 2) -->
         </nav>
     </div>
 
-    <!-- ===== CORRECTED: content + footer wrapped ===== -->
     <div class="main-content-wrapper">
         {% if current_user %}
-        <!-- RESTORED TOPBAR -->
         <div class="topbar">
             <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Toggle sidebar">
                 <i class="fas fa-bars"></i>
             </button>
             <div class="topbar-brand">
-                <h1>OX Smart POS</h1>
+                <h1>AMESS COSMETICS</h1>
             </div>
             <div class="topbar-actions">
                 <div class="notif-wrapper">
@@ -670,11 +685,10 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                         </div>
                     </div>
                 </div>
-                <div style="cursor:default; pointer-events:none; user-select:none; color:#cbd5e1; font-weight:600; padding-right:14px;" aria-label="Logged in as {{ current_user.username }}">{{ current_user.username }}</div>
+                <div class="topbar-user" aria-label="Logged in as {{ current_user.username }}">{{ current_user.username }}</div>
             </div>
         </div>
         {% endif %}
-        <!-- END TOPBAR -->
 
         <div class="main-content">
             {% block content %}{% endblock %}
@@ -682,15 +696,15 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
 
         <footer>
             <div class="px-2">
-                TOMFRIMP MOBICOM SOLUTIONS | HOME OF COMPUTER, PHONES, AND ACCESSORIES
+                AMESS COSMETICS | BEAUTY, SKINCARE &amp; COSMETICS
             </div>
             <div class="mt-1">
-                Developed by HUMMNINGBIRD DIGITAL SOLUTIONS © <span id="footerYear">2026</span> - All Rights Reserved
+                Developed by HUMMINGBIRD DIGITAL SOLUTIONS © <span id="footerYear">2026</span> - All Rights Reserved
             </div>
             <div class="mt-1">
                 <a href="/offline/?autologin=1">📶 Offline</a>
                 {% if current_user and current_user.username.lower() == 'oxbee' %}
-                <span class="ml-2 text-xs text-amber-500">⚙️ System Admin</span>
+                <span class="ml-2 text-xs" style="color:#E6C878;">⚙️ System Admin</span>
                 {% endif %}
             </div>
         </footer>
@@ -700,8 +714,8 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
 <!-- INSTALL PASSWORD MODAL -->
 <div id="installPasswordModal">
     <div class="install-modal-box">
-        <h3 class="text-xl font-bold text-gray-800">🔐 Install App</h3>
-        <p class="text-sm text-gray-600 mt-1">Enter the installation password to proceed.</p>
+        <h3 class="text-xl font-bold" style="color:#231C0F;">🔐 Install App</h3>
+        <p class="text-sm mt-1" style="color:#5C5138;">Enter the installation password to proceed.</p>
         <input type="password" id="installPasswordInput" placeholder="Enter password" autocomplete="off">
         <div id="installErrorMsg" class="error-msg">Incorrect password. Please try again.</div>
         <div class="btn-row">
@@ -792,13 +806,13 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         }
         function _icon(type) {
             switch (type) {
-                case 'success': return '<i class="fas fa-check-circle" style="color:#16a34a"></i>';
-                case 'warning': return '<i class="fas fa-exclamation-triangle" style="color:#f59e0b"></i>';
-                case 'error': return '<i class="fas fa-times-circle" style="color:#dc2626"></i>';
-                case 'progress': return '<i class="fas fa-sync-alt" style="color:#0ea5e9"></i>';
-                case 'offline': return '<i class="fas fa-wifi" style="color:#94a3b8"></i>';
-                case 'online': return '<i class="fas fa-wifi" style="color:#16a34a"></i>';
-                default: return '<i class="fas fa-info-circle" style="color:#0284c7"></i>';
+                case 'success': return '<i class="fas fa-check-circle" style="color:#3E9B6A"></i>';
+                case 'warning': return '<i class="fas fa-exclamation-triangle" style="color:#D9A21B"></i>';
+                case 'error': return '<i class="fas fa-times-circle" style="color:#D64545"></i>';
+                case 'progress': return '<i class="fas fa-sync-alt" style="color:#C8A24A"></i>';
+                case 'offline': return '<i class="fas fa-wifi" style="color:#A89B7B"></i>';
+                case 'online': return '<i class="fas fa-wifi" style="color:#3E9B6A"></i>';
+                default: return '<i class="fas fa-info-circle" style="color:#9A7B2F"></i>';
             }
         }
         function _timeAgo(ts) {
@@ -813,31 +827,23 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         }
         var _lastHeadsUpAt = 0;
         function showHeadsUp(id, type, title, message) {
-            // PHASE5 — phone-style slide-down heads-up. Rate-limited to
-            // max 1 per 2.5 s so bursts don't stack. Skips interim
-            // 'progress' states (they'd be noisy).
             if (type === 'progress') return;
             var now = Date.now();
             if (now - _lastHeadsUpAt < 2500) return;
             _lastHeadsUpAt = now;
-
             var container = document.getElementById('ox-heads-up-container');
             if (!container) return;
-
             var existing = document.getElementById('hu-' + id);
             if (existing) existing.remove();
-
             var el = document.createElement('div');
             el.className = 'ox-heads-up';
             el.id = 'hu-' + id;
-
             var icon = '\u2139\uFE0F';
             if (type === 'success') icon = '\u2705';
             if (type === 'warning') icon = '\u26A0\uFE0F';
             if (type === 'error')   icon = '\u274C';
-
             var _notifObjB = null;
-            try { _notifObjB = items.find(function(i){ return i.id === id; }); } catch (e) {}
+            try { _notifObjB = items.find(function (i) { return i.id === id; }); } catch (e) {}
             var _actionHtmlB = '';
             if (_notifObjB && _notifObjB.action && _notifObjB.action.callback) {
                 var _lblB = _notifObjB.action.label || 'Action';
@@ -851,18 +857,16 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                     '<div class="hu-msg">' + _esc(message) + '</div>' +
                     _actionHtmlB +
                 '</div>';
-
-            el.onclick = function() {
+            el.onclick = function () {
                 el.classList.add('dismissing');
-                setTimeout(function() { el.remove(); }, 300);
+                setTimeout(function () { el.remove(); }, 300);
                 try { if (typeof toggleNotifications === 'function') toggleNotifications(); } catch (e) {}
             };
-
             container.appendChild(el);
-            setTimeout(function() {
+            setTimeout(function () {
                 if (el.parentNode) {
                     el.classList.add('dismissing');
-                    setTimeout(function() { el.remove(); }, 300);
+                    setTimeout(function () { el.remove(); }, 300);
                 }
             }, 4000);
         }
@@ -996,11 +1000,15 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
     const APP_VERSION = 'v4';
     const INSTALL_PASSWORD = 'oxsmart2050';
     const PIN_CODE = '2050';
-    const PROTECTED_ROUTES = ['/', '/products', '/products/screens','/sales', '/sales/screens','/purchases', '/purchases/screens','/analytics', '/today-sales', '/today-sales/screens','/archive', '/claims', '/logs','/admin/users', '/settings', '/inventory/import', '/preview-data','/activities'];
+    const PROTECTED_ROUTES = ['/', '/products', '/products/screens', '/sales', '/sales/screens', '/purchases', '/purchases/screens', '/analytics', '/today-sales', '/today-sales/screens', '/archive', '/claims', '/logs', '/admin/users', '/settings', '/inventory/import', '/preview-data', '/activities'];
 
     async function cacheAllPages() {
         if (!('serviceWorker' in navigator)) return;
-        try { const registration = await navigator.serviceWorker.ready; if (!registration.active) return; registration.active.postMessage({ type: 'CACHE_ALL_PAGES', urls: PROTECTED_ROUTES }); } catch (e) {}
+        try {
+            const registration = await navigator.serviceWorker.ready;
+            if (!registration.active) return;
+            registration.active.postMessage({ type: 'CACHE_ALL_PAGES', urls: PROTECTED_ROUTES });
+        } catch (e) {}
     }
     (function checkVersion() {
         if (!isAppMode()) return;
@@ -1009,7 +1017,12 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('reinstall') === 'true') return;
         const storedVersion = localStorage.getItem('app_version');
-        if (storedVersion !== APP_VERSION) { localStorage.removeItem('app_version'); setTimeout(() => { Notifications.warning('App update available', 'Please uninstall the old app and reinstall from the web.'); }, 1500); }
+        if (storedVersion !== APP_VERSION) {
+            localStorage.removeItem('app_version');
+            setTimeout(() => {
+                Notifications.warning('App update available', 'Please uninstall the old app and reinstall from the web.');
+            }, 1500);
+        }
     })();
 
     let pinAttempt = '';
@@ -1022,12 +1035,26 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         if (value === 'clear') { pinAttempt = pinAttempt.slice(0, -1); pinError.textContent = ''; updatePinDots(); return; }
         if (value === 'enter') {
             if (pinAttempt.length === MAX_PIN_LENGTH) {
-                if (pinAttempt === PIN_CODE) { pinError.textContent = ''; localStorage.setItem('pin_unlocked', JSON.stringify({ timestamp: Date.now() })); pinLockScreen.classList.remove('active'); pinAttempt = ''; updatePinDots(); if (typeof onPinUnlocked === 'function') onPinUnlocked(); }
-                else { pinError.textContent = 'Incorrect PIN. Try again.'; pinAttempt = ''; updatePinDots(); }
-            } else pinError.textContent = 'Enter all 4 digits.';
+                if (pinAttempt === PIN_CODE) {
+                    pinError.textContent = '';
+                    localStorage.setItem('pin_unlocked', JSON.stringify({ timestamp: Date.now() }));
+                    pinLockScreen.classList.remove('active');
+                    pinAttempt = '';
+                    updatePinDots();
+                    if (typeof onPinUnlocked === 'function') onPinUnlocked();
+                } else {
+                    pinError.textContent = 'Incorrect PIN. Try again.';
+                    pinAttempt = '';
+                    updatePinDots();
+                }
+            } else {
+                pinError.textContent = 'Enter all 4 digits.';
+            }
             return;
         }
-        if (/^[0-9]$/.test(value) && pinAttempt.length < MAX_PIN_LENGTH) { pinAttempt += value; pinError.textContent = ''; updatePinDots(); }
+        if (/^[0-9]$/.test(value) && pinAttempt.length < MAX_PIN_LENGTH) {
+            pinAttempt += value; pinError.textContent = ''; updatePinDots();
+        }
     }
     document.querySelectorAll('.pin-key').forEach(btn => { btn.addEventListener('click', () => handlePinInput(btn.dataset.value)); });
     document.addEventListener('keydown', (e) => {
@@ -1039,19 +1066,38 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
     function checkPinLock() {
         if (!isAppMode()) return true;
         const unlockData = localStorage.getItem('pin_unlocked');
-        if (unlockData) { try { const { timestamp } = JSON.parse(unlockData); if (Date.now() - timestamp < 24 * 60 * 60 * 1000) return true; localStorage.removeItem('pin_unlocked'); } catch (e) { localStorage.removeItem('pin_unlocked'); } }
-        pinLockScreen.classList.add('active'); pinAttempt = ''; updatePinDots(); pinError.textContent = '';
+        if (unlockData) {
+            try {
+                const { timestamp } = JSON.parse(unlockData);
+                if (Date.now() - timestamp < 24 * 60 * 60 * 1000) return true;
+                localStorage.removeItem('pin_unlocked');
+            } catch (e) { localStorage.removeItem('pin_unlocked'); }
+        }
+        pinLockScreen.classList.add('active');
+        pinAttempt = ''; updatePinDots(); pinError.textContent = '';
         return false;
     }
 
     const SESSION_EXPIRY_MS = 24 * 60 * 60 * 1000;
-    function getStoredSession() { const stored = localStorage.getItem('ox_user'); if (!stored) return null; try { return JSON.parse(stored); } catch { return null; } }
-    function setStoredSession(user) { localStorage.setItem('ox_user', JSON.stringify({ username: user.username, role: user.role, id: user.id, expiresAt: Date.now() + SESSION_EXPIRY_MS })); }
+    function getStoredSession() {
+        const stored = localStorage.getItem('ox_user');
+        if (!stored) return null;
+        try { return JSON.parse(stored); } catch { return null; }
+    }
+    function setStoredSession(user) {
+        localStorage.setItem('ox_user', JSON.stringify({
+            username: user.username, role: user.role, id: user.id,
+            expiresAt: Date.now() + SESSION_EXPIRY_MS
+        }));
+    }
     function clearSession() { localStorage.removeItem('ox_user'); localStorage.removeItem('pin_unlocked'); }
     function isSessionValid(session) { if (!session) return false; return Date.now() < session.expiresAt; }
 
     const STALE_DATA_MS = 15 * 60 * 1000;
-    function getLastSync() { const stored = localStorage.getItem('lastSyncTime'); return stored ? parseInt(stored, 10) : 0; }
+    function getLastSync() {
+        const stored = localStorage.getItem('lastSyncTime');
+        return stored ? parseInt(stored, 10) : 0;
+    }
     function setLastSync() { localStorage.setItem('lastSyncTime', Date.now().toString()); }
 
     async function performFullSync(showProgress = true) {
@@ -1067,17 +1113,27 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             await pushPending();
             if (showProgress) Notifications.update(SYNC_ID, { type: 'progress', title: 'Pulling latest data', message: 'Finishing up…', progress: 92 });
             if (typeof updatePendingBadge === 'function') updatePendingBadge();
-            setLastSync(); try { window.dispatchEvent(new CustomEvent("ox:data-synced")); } catch (e) {}
+            setLastSync();
+            try { window.dispatchEvent(new CustomEvent('ox:data-synced')); } catch (e) {}
             if (showProgress) Notifications.update(SYNC_ID, { type: 'success', title: 'Sync complete', message: 'All data is up to date. Tap ✕ to dismiss.', progress: 100, persistent: true });
             return true;
         } catch (err) {
             console.error('❌ Full sync error:', err);
             if (showProgress) Notifications.update(SYNC_ID, { type: 'error', title: 'Sync failed', message: (err && err.message) || 'Could not sync with server.', persistent: true });
             return false;
-        } finally { sessionStorage.removeItem('oxSyncInProgress'); }
+        } finally {
+            sessionStorage.removeItem('oxSyncInProgress');
+        }
     }
-    window.syncAllPending = async function () { if (!navigator.onLine) { Notifications.warning('Offline', 'Connect to the internet to sync.'); return; } await performFullSync(true); };
-    async function backgroundSyncIfNeeded() { if (!navigator.onLine || typeof db === 'undefined' || !db) return; const lastSync = getLastSync(); if (lastSync === 0 || (Date.now() - lastSync) > STALE_DATA_MS) await performFullSync(true); }
+    window.syncAllPending = async function () {
+        if (!navigator.onLine) { Notifications.warning('Offline', 'Connect to the internet to sync.'); return; }
+        await performFullSync(true);
+    };
+    async function backgroundSyncIfNeeded() {
+        if (!navigator.onLine || typeof db === 'undefined' || !db) return;
+        const lastSync = getLastSync();
+        if (lastSync === 0 || (Date.now() - lastSync) > STALE_DATA_MS) await performFullSync(true);
+    }
 
     let deferredPrompt = null;
     const installButton = document.getElementById('installAppBtn');
@@ -1102,7 +1158,11 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                 if (deferredPrompt) {
                     deferredPrompt.prompt();
                     const result = await deferredPrompt.userChoice;
-                    if (result.outcome === 'accepted') { Notifications.success('App installed', 'Open OX Smart POS from your home screen.'); localStorage.setItem('app_version', APP_VERSION); installButton.classList.add('hidden'); }
+                    if (result.outcome === 'accepted') {
+                        Notifications.success('App installed', 'Open AMESS Cosmetics POS from your home screen.');
+                        localStorage.setItem('app_version', APP_VERSION);
+                        installButton.classList.add('hidden');
+                    }
                     deferredPrompt = null;
                 }
             } else {
@@ -1111,17 +1171,36 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                 document.getElementById('installPasswordInput').focus();
             }
         });
-        document.getElementById('installPasswordInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('installConfirmBtn').click(); });
-        window.addEventListener('appinstalled', () => { Notifications.success('App installed', 'Open OX Smart POS from your home screen.'); localStorage.setItem('app_version', APP_VERSION); installButton.classList.add('hidden'); deferredPrompt = null; });
+        document.getElementById('installPasswordInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('installConfirmBtn').click();
+        });
+        window.addEventListener('appinstalled', () => {
+            Notifications.success('App installed', 'Open AMESS Cosmetics POS from your home screen.');
+            localStorage.setItem('app_version', APP_VERSION);
+            installButton.classList.add('hidden');
+            deferredPrompt = null;
+        });
         if (isAppMode()) installButton.classList.add('hidden');
     }
 
-    function toggleSidebar() { const s = document.getElementById('sidebar'); const o = document.getElementById('sidebarOverlay'); s.classList.toggle('open'); o.classList.toggle('active'); document.body.style.overflow = s.classList.contains('open') ? 'hidden' : ''; }
-    function closeSidebar() { const s = document.getElementById('sidebar'); const o = document.getElementById('sidebarOverlay'); s.classList.remove('open'); o.classList.remove('active'); document.body.style.overflow = ''; }
+    function toggleSidebar() {
+        const s = document.getElementById('sidebar'), o = document.getElementById('sidebarOverlay');
+        s.classList.toggle('open'); o.classList.toggle('active');
+        document.body.style.overflow = s.classList.contains('open') ? 'hidden' : '';
+    }
+    function closeSidebar() {
+        const s = document.getElementById('sidebar'), o = document.getElementById('sidebarOverlay');
+        s.classList.remove('open'); o.classList.remove('active');
+        document.body.style.overflow = '';
+    }
     window.toggleSidebar = toggleSidebar;
     window.closeSidebar = closeSidebar;
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSidebar(); });
-    function toggleDropdown(element) { const parent = element.closest('.dropdown-toggle'); const menu = parent.nextElementSibling; parent.classList.toggle('open'); menu.classList.toggle('open'); }
+    function toggleDropdown(element) {
+        const parent = element.closest('.dropdown-toggle');
+        const menu = parent.nextElementSibling;
+        parent.classList.toggle('open'); menu.classList.toggle('open');
+    }
     window.toggleDropdown = toggleDropdown;
     document.addEventListener('click', function (e) {
         if (!e.target.closest('.dropdown-toggle')) {
@@ -1131,16 +1210,28 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
 
     async function logout() {
         if (!confirm('Sign out now?')) return;
-        try { localStorage.removeItem('ox_api_token'); localStorage.removeItem('ox_user'); localStorage.removeItem('ox_shell_user'); localStorage.removeItem('pin_unlocked'); sessionStorage.clear(); } catch (e) {}
+        try {
+            localStorage.removeItem('ox_api_token');
+            localStorage.removeItem('ox_user');
+            localStorage.removeItem('ox_shell_user');
+            localStorage.removeItem('pin_unlocked');
+            sessionStorage.clear();
+        } catch (e) {}
         try { Notifications.purge(); } catch (e) {}
         const dbNames = ['OxSmartOfflineDB', 'OfflineSalesDB', 'SalesDB', 'offlineDB', 'PendingDB', 'ImportQueueDB', 'DexieDB'];
         for (const dbName of dbNames) { try { indexedDB.deleteDatabase(dbName); } catch (e) {} }
-        if ('caches' in window) { try { const cacheNames = await caches.keys(); await Promise.all(cacheNames.map(name => caches.delete(name))); } catch (e) {} }
+        if ('caches' in window) {
+            try {
+                const cacheNames = await caches.keys();
+                await Promise.all(cacheNames.map(name => caches.delete(name)));
+            } catch (e) {}
+        }
         if (navigator.onLine) {
             try { await fetch('/api/auth/revoke-token', { method: 'POST', credentials: 'include', headers: { 'Authorization': 'Bearer ' + '' } }); } catch (e) {}
             try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (e) {}
         }
-        try { window.location.replace('/login?logged_out=1&_t=' + Date.now()); } catch (e) { window.location.href = '/login?logged_out=1&_t=' + Date.now(); }
+        try { window.location.replace('/login?logged_out=1&_t=' + Date.now()); }
+        catch (e) { window.location.href = '/login?logged_out=1&_t=' + Date.now(); }
     }
     window.logout = logout;
 
@@ -1149,7 +1240,12 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         const keys = ['pendingCount','pendingSales','offlineQueue','importPending','pendingImports','offlineSales','pendingJobId','pendingJobStatus','pendingPurchases'];
         keys.forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k); });
         if (isAppMode() && typeof db !== 'undefined' && db) db.delete().then(() => location.reload()).catch(() => location.reload());
-        else { ['OfflineSalesDB', 'SalesDB', 'offlineDB', 'PendingDB', 'ImportQueueDB', 'OxSmartOfflineDB'].forEach(name => { try { indexedDB.deleteDatabase(name); } catch (e) {} }); setTimeout(() => location.reload(), 500); }
+        else {
+            ['OfflineSalesDB', 'SalesDB', 'offlineDB', 'PendingDB', 'ImportQueueDB', 'OxSmartOfflineDB'].forEach(name => {
+                try { indexedDB.deleteDatabase(name); } catch (e) {}
+            });
+            setTimeout(() => location.reload(), 500);
+        }
         const badge = document.getElementById('pending-badge');
         if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
     }
@@ -1161,7 +1257,9 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         const lastSync = getLastSync();
         if (lastSync === 0 || (Date.now() - lastSync) > REMINDER_INTERVAL) {
             if (document.getElementById('syncReminderToast')) return;
-            Notifications.warning('Data may be stale', navigator.onLine ? 'Your offline data is over 6 hours old. Tap Sync Offline to refresh.' : 'You are offline. Connect to the internet to sync.');
+            Notifications.warning('Data may be stale', navigator.onLine
+                ? 'Your offline data is over 6 hours old. Tap Sync Offline to refresh.'
+                : 'You are offline. Connect to the internet to sync.');
         }
     }
 
@@ -1171,10 +1269,22 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         if (yearSpan) yearSpan.textContent = new Date().getFullYear();
         const pinUnlocked = checkPinLock();
         if (!pinUnlocked) {
-            const observer = new MutationObserver(() => { if (!pinLockScreen.classList.contains('active')) { initializeApp(); observer.disconnect(); } });
+            const observer = new MutationObserver(() => {
+                if (!pinLockScreen.classList.contains('active')) {
+                    initializeApp();
+                    observer.disconnect();
+                }
+            });
             observer.observe(pinLockScreen, { attributes: true, attributeFilter: ['class'] });
-            setTimeout(() => { if (!pinLockScreen.classList.contains('active')) { initializeApp(); observer.disconnect(); } }, 100);
-        } else initializeApp();
+            setTimeout(() => {
+                if (!pinLockScreen.classList.contains('active')) {
+                    initializeApp();
+                    observer.disconnect();
+                }
+            }, 100);
+        } else {
+            initializeApp();
+        }
 
         async function initializeApp() {
             const currentPath = window.location.pathname;
@@ -1186,8 +1296,12 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
                 try {
                     const res = await fetch('/api/auth/check', { credentials: 'include' });
                     const data = await res.json();
-                    if (data.logged_in) { setStoredSession({ username: data.username, role: data.role, id: data.id }); isLoggedIn = true; }
-                    else { clearSession(); isLoggedIn = false; }
+                    if (data.logged_in) {
+                        setStoredSession({ username: data.username, role: data.role, id: data.id });
+                        isLoggedIn = true;
+                    } else {
+                        clearSession(); isLoggedIn = false;
+                    }
                 } catch (e) { isLoggedIn = sessionValid; }
             }
             if (!isLoggedIn) { clearSession(); window.location.href = '/login'; return; }
@@ -1198,13 +1312,21 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
             if (isAppMode() && !navigator.onLine) setTimeout(showSyncReminder, 2000);
             if (isAppMode()) {
                 const urlParams = new URLSearchParams(window.location.search);
-                if (urlParams.get('reinstall') === 'true') Notifications.warning('Reinstall required', 'Please uninstall the old app, then tap "Install App" from the sidebar.');
+                if (urlParams.get('reinstall') === 'true') {
+                    Notifications.warning('Reinstall required', 'Please uninstall the old app, then tap "Install App" from the sidebar.');
+                }
             }
         }
     });
 
-    window.addEventListener('online', function () { Notifications.add({ type: 'online', title: 'Back online', message: 'Refreshing data…', persistent: true }); performFullSync(true); cacheAllPages(); });
-    window.addEventListener('offline', function () { Notifications.add({ type: 'offline', title: 'You are offline', message: 'Changes will be saved locally and synced when you reconnect.', persistent: true }); });
+    window.addEventListener('online', function () {
+        Notifications.add({ type: 'online', title: 'Back online', message: 'Refreshing data…', persistent: true });
+        performFullSync(true);
+        cacheAllPages();
+    });
+    window.addEventListener('offline', function () {
+        Notifications.add({ type: 'offline', title: 'You are offline', message: 'Changes will be saved locally and synced when you reconnect.', persistent: true });
+    });
     window.addEventListener('resize', function () { if (window.innerWidth >= 768) closeSidebar(); });
 
     async function updatePendingBadge() {
@@ -1213,7 +1335,10 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         try {
             const count = await db.pending_ops.where('synced').equals(0).count();
             const badge = document.getElementById('pending-badge');
-            if (badge) { if (count > 0) { badge.style.display = 'inline-block'; badge.textContent = count + ' pending'; } else { badge.style.display = 'none'; badge.textContent = ''; } }
+            if (badge) {
+                if (count > 0) { badge.style.display = 'inline-block'; badge.textContent = count + ' pending'; }
+                else { badge.style.display = 'none'; badge.textContent = ''; }
+            }
         } catch (e) {}
     }
     window.updatePendingBadge = updatePendingBadge;
@@ -1261,16 +1386,13 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
         items.forEach(function (it) {
           var nid = PREFIX + it.id;
           if (existingIds[nid]) return;
-          // PHASE-D -- skip own-actor broadcasts
-          if (it.kind === 'sync_broadcast' && it.meta && it.meta.actor && _meB && it.meta.actor.toLowerCase() === _meB.toLowerCase()) {
-              return;
-          }
+          if (it.kind === 'sync_broadcast' && it.meta && it.meta.actor && _meB && it.meta.actor.toLowerCase() === _meB.toLowerCase()) return;
           try {
             var _optsB = { id: nid, type: KIND_TYPE[it.kind] || 'info', title: it.title || '', message: it.message || '', persistent: true, silent: false };
             if (it.kind === 'sync_broadcast') {
                 _optsB.action = { label: '\uD83D\uDD04 Refresh', callback: "window.fullSync ? window.fullSync() : window.location.reload()" };
                 _optsB.message = (it.message || '') + ' Tap Refresh to see the new data.';
-                    _optsB.headsUp = true;
+                _optsB.headsUp = true;
             }
             N.add(_optsB);
             try {
@@ -1306,22 +1428,21 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
   setInterval(function () { try { refresh({ force: true }); } catch (e) {} }, 8000);
   document.addEventListener('DOMContentLoaded', function () {
     var _pub = ['/login', '/signup'];
-    if (_pub.some(function(p){ return window.location.pathname.indexOf(p) === 0; })) return;
+    if (_pub.some(function (p) { return window.location.pathname.indexOf(p) === 0; })) return;
     hookUI();
     if (document.getElementById('notifBell')) refresh();
   });
   window.addEventListener('online', function () { hookUI(); refresh(); });
-  // PHASE 5C — re-render current view after any sync completes
   try {
-    window.addEventListener("ox:data-synced", function () {
+    window.addEventListener('ox:data-synced', function () {
       try {
         var p = window.location.pathname;
-        if (p === "/" || p === "/dashboard") { if (typeof loadDashboard === "function") loadDashboard(); }
-        else if (p.indexOf("/sales") === 0) { if (typeof loadProducts === "function") loadProducts(); }
-        else if (p.indexOf("/purchases") === 0) { if (typeof loadPurchases === "function") loadPurchases(true); }
-        else if (p.indexOf("/today-sales") === 0) { if (typeof loadSalesData === "function") loadSalesData(); }
-        else if (p.indexOf("/claims") === 0) { if (typeof loadClaims === "function") loadClaims(); }
-        else if (p.indexOf("/products") === 0) { if (typeof loadProducts === "function") loadProducts(true); }
+        if (p === '/' || p === '/dashboard') { if (typeof loadDashboard === 'function') loadDashboard(); }
+        else if (p.indexOf('/sales') === 0) { if (typeof loadProducts === 'function') loadProducts(); }
+        else if (p.indexOf('/purchases') === 0) { if (typeof loadPurchases === 'function') loadPurchases(true); }
+        else if (p.indexOf('/today-sales') === 0) { if (typeof loadSalesData === 'function') loadSalesData(); }
+        else if (p.indexOf('/claims') === 0) { if (typeof loadClaims === 'function') loadClaims(); }
+        else if (p.indexOf('/products') === 0) { if (typeof loadProducts === 'function') loadProducts(true); }
       } catch (e) {}
     });
   } catch (e) {}
@@ -1418,7 +1539,7 @@ window.addEventListener('load', function() { document.body.classList.add('app-lo
 <script>
 window.OX_LOGOUT_CLEAR = function() {
     if ('caches' in window) { caches.keys().then(function(names) { for (let name of names) caches.delete(name); }); }
-    if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(function(registrations) { for(let registration of registrations) registration.unregister(); }); }
+    if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(function(registrations) { for (let registration of registrations) registration.unregister(); }); }
     localStorage.clear();
     window.location.href = '/login';
 };
@@ -1427,20 +1548,20 @@ window.OX_LOGOUT_CLEAR = function() {
 <script src="/static/js/mic.js" defer></script>
 
 <script>
-(function(){
+(function () {
   if (window.__OX_FOCUS_GUARD) return;
   window.__OX_FOCUS_GUARD = true;
   var typing = false, timer = null;
-  document.addEventListener('focusin', function(e){
+  document.addEventListener('focusin', function (e) {
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { typing = true; if (timer) { clearTimeout(timer); timer = null; } }
   }, true);
-  document.addEventListener('focusout', function(e){
+  document.addEventListener('focusout', function (e) {
     var t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { if (timer) clearTimeout(timer); timer = setTimeout(function(){ typing = false; }, 900); }
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { if (timer) clearTimeout(timer); timer = setTimeout(function () { typing = false; }, 900); }
   }, true);
   var _blur = HTMLElement.prototype.blur;
-  HTMLElement.prototype.blur = function(){
+  HTMLElement.prototype.blur = function () {
     if (typing && (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA')) return;
     return _blur.apply(this, arguments);
   };
@@ -1448,27 +1569,27 @@ window.OX_LOGOUT_CLEAR = function() {
 </script>
 
 <style>
-#ox-opening-toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(15, 23, 42, 0.95); color: #00CFCF; padding: 14px 24px; border-radius: 12px; display: none; align-items: center; gap: 12px; font-weight: 600; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,207,207,0.3); z-index: 2147483647; pointer-events: none; backdrop-filter: blur(4px); animation: oxFadeIn 0.2s ease-out; }
+#ox-opening-toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(22, 18, 11, 0.96); color: #E6C878; padding: 14px 24px; border-radius: 12px; display: none; align-items: center; gap: 12px; font-weight: 600; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(200,162,74,0.4); z-index: 2147483647; pointer-events: none; backdrop-filter: blur(4px); animation: oxFadeIn 0.2s ease-out; }
 #ox-opening-toast.show { display: flex; }
-.ox-spinner { width: 18px; height: 18px; border: 3px solid rgba(0, 207, 207, 0.3); border-top-color: #00CFCF; border-radius: 50%; animation: oxSpin 0.6s linear infinite; }
+.ox-spinner { width: 18px; height: 18px; border: 3px solid rgba(200, 162, 74, 0.3); border-top-color: #C8A24A; border-radius: 50%; animation: oxSpin 0.6s linear infinite; }
 @keyframes oxSpin { to { transform: rotate(360deg); } }
 @keyframes oxFadeIn { from { opacity: 0; transform: translate(-50%, -50%); } to { opacity: 1; transform: translate(-50%, -50%); } }
 </style>
 <div id="ox-opening-toast"><div class="ox-spinner"></div><span>Opening... Please wait</span></div>
 <script>
-(function(){
+(function () {
   if (window.__OX_OPENING) return;
   window.__OX_OPENING = true;
-  window.oxShowOpening = function() {
+  window.oxShowOpening = function () {
     var t = document.getElementById('ox-opening-toast'); if (t) t.classList.add('show');
     if (window.__oxOpeningTimer) clearTimeout(window.__oxOpeningTimer);
     window.__oxOpeningTimer = setTimeout(window.oxHideOpening, 10000);
   };
-  window.oxHideOpening = function() {
+  window.oxHideOpening = function () {
     var t = document.getElementById('ox-opening-toast'); if (t) t.classList.remove('show');
     if (window.__oxOpeningTimer) clearTimeout(window.__oxOpeningTimer);
   };
-  document.addEventListener('click', function(e) {
+  document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'); if (!a) return;
     var href = a.getAttribute('href') || '';
     if (!href || href.charAt(0) !== '/' || href.charAt(1) === '/') return;
@@ -1477,11 +1598,7 @@ window.OX_LOGOUT_CLEAR = function() {
     if (a.href === window.location.href) return;
     window.oxShowOpening();
   }, true);
-  document.addEventListener('submit', function(e) {
-    // PHASE2 — login.html has its own 3-stage splash (Signing you in
-    // → Clearing old data → Loading your workspace). Firing the
-    // "Opening… Please wait" toast on top of that is redundant and
-    // visually conflicting. Skip only for the login form.
+  document.addEventListener('submit', function (e) {
     var f = e.target;
     if (f && f.id === 'loginForm') return;
     window.oxShowOpening();
@@ -1494,64 +1611,61 @@ window.OX_LOGOUT_CLEAR = function() {
 <!-- MEGA_UI_V1 — Calculator + AI chat (drag handle + New Chat)   -->
 <!-- ============================================================ -->
 <style>
-    /* Floating AI Button */
     #ai-assistant-btn {
         position: fixed; bottom: 24px; right: 84px;
         width: 56px; height: 56px; border-radius: 50%;
-        background: #4f46e5; color: white;
+        background: var(--gold-gradient); color: #1A1408;
         display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+        box-shadow: 0 4px 14px rgba(200, 162, 74, 0.5);
         cursor: grab; z-index: 999998; font-size: 28px;
         user-select: none; touch-action: none;
     }
-
-    /* Chat Window */
     #ai-chat-window {
         position: fixed; bottom: 90px; right: 24px;
         width: 350px; max-width: calc(100vw - 24px); height: 500px; max-height: calc(100vh - 120px);
-        background: white; border-radius: 12px;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        background: white; border-radius: 14px;
+        box-shadow: 0 10px 28px rgba(40,28,6,0.28);
         display: none; flex-direction: column; z-index: 999999;
-        border: 1px solid #e5e7eb; overflow: hidden; resize: both; min-width: 300px; min-height: 300px;
+        border: 1px solid #E9E1CD; overflow: hidden; resize: both; min-width: 300px; min-height: 300px;
     }
     #ai-chat-header {
-        background: #4f46e5; color: white; padding: 10px 12px;
+        background: linear-gradient(135deg, #2A2315 0%, #16120B 100%); color: #E6C878; padding: 10px 12px;
         display: flex; align-items: center; gap: 8px;
         font-weight: bold; cursor: grab; user-select: none; touch-action: none;
+        border-bottom: 2px solid #C8A24A;
     }
     #ai-chat-drag-handle {
         font-size: 1rem; line-height: 1;
-        padding: 2px 8px; background: rgba(255,255,255,0.18);
+        padding: 2px 8px; background: rgba(230,200,120,0.16);
         border-radius: 6px; cursor: grab; flex-shrink: 0;
     }
     #ai-chat-title { flex: 1; font-size: 0.9rem; }
     .ai-hdr-btn {
-        cursor: pointer; font-size: 12px; background: rgba(255,255,255,0.2);
-        padding: 4px 8px; border-radius: 4px; border: none; color: white;
+        cursor: pointer; font-size: 12px; background: rgba(230,200,120,0.18);
+        padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(200,162,74,0.35); color: #E6C878;
         font-weight: 700;
     }
-    .ai-hdr-btn:hover { background: rgba(255,255,255,0.3); }
-    #ai-chat-body { flex: 1; padding: 12px; overflow-y: auto; background: #f9fafb; display: flex; flex-direction: column; }
-    #ai-chat-input-area { display: flex; padding: 12px; background: white; border-top: 1px solid #e5e7eb; }
-    #ai-chat-input { flex: 1; border: 1px solid #d1d5db; border-radius: 20px; padding: 8px 12px; outline: none; }
-    #ai-chat-send { background: #4f46e5; color: white; border: none; border-radius: 50%; width: 36px; height: 36px; margin-left: 8px; cursor: pointer; }
+    .ai-hdr-btn:hover { background: rgba(230,200,120,0.3); }
+    #ai-chat-body { flex: 1; padding: 12px; overflow-y: auto; background: #FBF8F1; display: flex; flex-direction: column; }
+    #ai-chat-input-area { display: flex; padding: 12px; background: white; border-top: 1px solid #E9E1CD; }
+    #ai-chat-input { flex: 1; border: 1px solid #DDD2B6; border-radius: 20px; padding: 8px 12px; outline: none; }
+    #ai-chat-input:focus { border-color: #C8A24A; box-shadow: 0 0 0 2px rgba(200,162,74,0.18); }
+    #ai-chat-send { background: var(--gold-gradient); color: #1A1408; border: none; border-radius: 50%; width: 36px; height: 36px; margin-left: 8px; cursor: pointer; font-weight: 700; }
     .ai-msg { margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px; max-width: 85%; line-height: 1.4; }
-    .ai-msg.bot { background: #e0e7ff; color: #3730a3; align-self: flex-start; border-bottom-left-radius: 0; }
-    .ai-msg.user { background: #4f46e5; color: white; align-self: flex-end; margin-bottom-right-radius: 0; }
+    .ai-msg.bot { background: #F4EEDD; color: #7A5F1F; align-self: flex-start; border-bottom-left-radius: 0; }
+    .ai-msg.user { background: var(--gold-gradient); color: #1A1408; align-self: flex-end; margin-bottom-right-radius: 0; }
 
-    /* Calculator */
-    #calc-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 999999; }
-    #calc-box { background: white; padding: 20px; border-radius: 12px; width: 95vw; max-width: 400px; }
-    #calc-screen { width: 100%; height: 50px; text-align: right; font-size: 24px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 6px; padding: 5px; background: #f8f9fa; }
-    .calc-btn { width: 22%; height: 50px; margin: 1%; font-size: 18px; border: none; border-radius: 6px; background: #e5e7eb; cursor: pointer; }
-    .calc-btn.op { background: #fcd34d; }
+    #calc-modal { position: fixed; inset: 0; background: rgba(10,8,4,0.55); display: none; align-items: center; justify-content: center; z-index: 999999; }
+    #calc-box { background: white; padding: 20px; border-radius: 14px; width: 95vw; max-width: 400px; border-top: 4px solid var(--gold); box-shadow: 0 24px 60px rgba(0,0,0,0.4); }
+    #calc-screen { width: 100%; height: 50px; text-align: right; font-size: 24px; margin-bottom: 10px; border: 1px solid #DDD2B6; border-radius: 8px; padding: 5px; background: #FBF8F1; color: #231C0F; font-family: ui-monospace, Consolas, monospace; }
+    .calc-btn { width: 22%; height: 50px; margin: 1%; font-size: 18px; border: none; border-radius: 8px; background: #F4EEDD; color: #231C0F; cursor: pointer; font-weight: 600; transition: background 0.15s, transform 0.1s; }
+    .calc-btn:hover { background: #EFE3C2; }
+    .calc-btn:active { transform: scale(0.96); }
+    .calc-btn.op { background: #F2E4B8; color: #7A5F1F; }
+    .calc-btn.op:hover { background: #EAD9A0; }
 </style>
 
-<div id="ai-assistant-btn" onclick="toggleAIChat()">
-    🤖
-    
-</div>
-
+<div id="ai-assistant-btn" onclick="toggleAIChat()">🤖</div>
 <div id="ai-chat-window">
     <div id="ai-chat-header">
         <span id="ai-chat-drag-handle" title="Drag to move">⠿</span>
@@ -1560,9 +1674,9 @@ window.OX_LOGOUT_CLEAR = function() {
         <button class="ai-hdr-btn" id="ai-chat-history-btn" onclick="toggleChatHistory()">History</button>
         <span style="cursor:pointer; font-size:1.2rem;" onclick="toggleAIChat()">✕</span>
     </div>
-    <div id="ai-chat-history-list" class="hidden" style="padding: 10px; background: #f3f4f6; border-bottom: 1px solid #ddd; max-height: 150px; overflow-y: auto;"></div>
+    <div id="ai-chat-history-list" class="hidden" style="padding: 10px; background: #FBF8F1; border-bottom: 1px solid #E9E1CD; max-height: 150px; overflow-y: auto;"></div>
     <div id="ai-chat-body">
-        <div class="ai-msg bot">Hello! 👋 I am your Smart Assistant. I can check stock, analyze sales, or guide you. Try asking "how many products do I have?"</div>
+        <div class="ai-msg bot">Hello! 👋 I am your Smart Assistant. Try asking "how many products do I have?"</div>
     </div>
     <div id="ai-chat-input-area">
         <textarea id="ai-chat-input" rows="1" placeholder="Ask about your data..." onkeypress="if(event.key==='Enter' && !event.shiftKey) { event.preventDefault(); sendAIMessage(); }" style="resize:none; overflow-y:hidden;"></textarea>
@@ -1590,14 +1704,14 @@ window.OX_LOGOUT_CLEAR = function() {
             <button class="calc-btn" onclick="calcPress('.')">.</button>
             <button class="calc-btn op" onclick="calcPress('=')">=</button>
             <button class="calc-btn op" onclick="calcPress('+')">+</button>
-            <button class="calc-btn" style="width: 98%; background:#fca5a5;" onclick="calcPress('C')">Clear</button>
+            <button class="calc-btn" style="width: 48%; background:#FBE0E0; color:#8F2A2A;" onclick="calcPress('⌫')" title="Delete last digit">⌫ Delete</button>
+            <button class="calc-btn" style="width: 48%; background:#FBE0E0; color:#8F2A2A; font-weight:700;" onclick="calcPress('C')" title="Clear all">Clear</button>
         </div>
-        <button onclick="document.getElementById('calc-modal').style.display='none'" style="width:100%; margin-top:10px; padding:10px; background:#374151; color:white; border-radius:6px;">Close</button>
+        <button onclick="document.getElementById('calc-modal').style.display='none'" style="width:100%; margin-top:10px; padding:10px; background:#2A2315; color:#E6C878; border:1px solid rgba(200,162,74,0.35); border-radius:8px; font-weight:700;">Close</button>
     </div>
 </div>
 
 <script>
-// --- CALCULATOR ---
 function openCalculator(e) {
     if (e) e.preventDefault();
     var m = document.getElementById('calc-modal');
@@ -1609,983 +1723,68 @@ function calcPress(val) {
     var screen = document.getElementById('calc-screen');
     if (!screen) return;
     if (val === 'C') { screen.value = ''; return; }
-    if (val === '=') { try { screen.value = eval(screen.value); } catch(e) { screen.value = 'Error'; } return; }
+    if (val === '⌫') { screen.value = screen.value.slice(0, -1); return; }
+    if (val === '=') { try { screen.value = eval(screen.value); } catch (e) { screen.value = 'Error'; } return; }
     screen.value += val;
 }
 window.calcPress = calcPress;
 
-// --- SMART AI ENGINE (PHASE 2) ---
-async function _buildAIContext() {
-    if (typeof db === 'undefined' || !db) return null;
-    try {
-        const [products, batches, sales, sales_items, claims] = await Promise.all([
-            db.products.toArray().catch(() => []),
-            db.batches.toArray().catch(() => []),
-            db.sales.toArray().catch(() => []),
-            db.sales_items.toArray().catch(() => []),
-            db.claims.toArray().catch(() => [])
-        ]);
-
-        const activeSales = sales.filter(s => !s.reversed);
-        const todayStr = new Date().toISOString().slice(0, 10);
-        const isToday = (d) => String(d || '').startsWith(todayStr);
-        
-        // Today's Sales
-        const todaySales = activeSales.filter(s => isToday(s.date));
-        const todayRevenue = todaySales.reduce((sum, s) => sum + parseFloat(s.total || 0), 0);
-        const todayProfit = todaySales.reduce((sum, s) => sum + parseFloat(s.profit || 0), 0);
-        
-        // Today's Items
-        const todayItems = {};
-        sales_items.forEach(si => {
-            const parentSale = activeSales.find(s => s.id === si.sale_id);
-            if (parentSale && isToday(parentSale.date)) {
-                const pid = si.product_id;
-                todayItems[pid] = (todayItems[pid] || 0) + parseInt(si.quantity || 0, 10);
-            }
-        });
-
-        // Today's Purchases & Claims
-        const todayPurchases = batches.filter(b => isToday(b.date) && (b.action === 'added' || b.action === 'added_from_excel' || b.action === 'added_from_import'));
-        const todayClaims = claims.filter(c => isToday(c.created_at));
-
-        const totalRevenue = activeSales.reduce((sum, s) => sum + parseFloat(s.total || 0), 0);
-        const totalProfit = activeSales.reduce((sum, s) => sum + parseFloat(s.profit || 0), 0);
-
-        const slimProducts = products.slice(0, 200).map(p => ({
-            id: p.id, name: p.name, brand: p.brand || '',
-            category: p.category || '', stock: p.stock || 0,
-            selling_price: parseFloat(p.selling_price || 0),
-            cost_price: parseFloat(p.cost_price || 0)
-        }));
-
-        const batchMap = {};
-        batches.forEach(b => {
-            const pid = b.product_id;
-            if (!pid) return;
-            if (!batchMap[pid]) batchMap[pid] = { count: 0, remaining: 0, claimed: 0 };
-            batchMap[pid].count++;
-            batchMap[pid].remaining += parseInt(b.remaining_quantity || 0, 10);
-            batchMap[pid].claimed += parseInt(b.claimed_quantity || 0, 10);
-        });
-        const batchAggregates = Object.entries(batchMap).map(([pid, s]) => ({
-            product_id: parseInt(pid, 10),
-            batch_count: s.count,
-            total_remaining: s.remaining,
-            total_claimed: s.claimed
-        }));
-
-        const qtyByProduct = {};
-        sales_items.forEach(si => {
-            const pid = si.product_id;
-            if (!pid) return;
-            qtyByProduct[pid] = (qtyByProduct[pid] || 0) + parseInt(si.quantity || 0, 10);
-        });
-        const topSellers = Object.entries(qtyByProduct)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 10)
-            .map(([pid, qty]) => {
-                const p = products.find(x => String(x.id) === String(pid));
-                return { name: p ? p.name : ('#' + pid), qty };
-            });
-
-        return {
-            summary: {
-                total_products: products.length,
-                total_batches: batches.length,
-                total_sales: activeSales.length,
-                total_revenue: totalRevenue,
-                total_profit: totalProfit,
-                today_sales_count: todaySales.length,
-                today_revenue: todayRevenue,
-                today_profit: todayProfit,
-                today_purchases_count: todayPurchases.length,
-                today_claims_count: todayClaims.length,
-                today_items: Object.keys(todayItems).map(pid => {
-                    const p = products.find(x => String(x.id) === String(pid));
-                    return { name: p ? p.name : 'Unknown', qty: todayItems[pid] };
-                })
-            },
-            products: slimProducts,
-            batch_aggregates: batchAggregates,
-            top_sellers: topSellers
-        };
-    } catch (e) {
-        console.warn('[ai] buildAIContext failed:', e);
-        return null;
-    }
-}
-
-function _aiHistoryKey() {
-    try {
-        var u = JSON.parse(localStorage.getItem('ox_shell_user') || 'null');
-        if (!u) u = JSON.parse(localStorage.getItem('ox_user') || 'null');
-        if (u && u.id != null) return 'ox_ai_history_u' + String(u.id);
-        if (u && u.username) return 'ox_ai_history_' + String(u.username).toLowerCase();
-    } catch (e) {}
-    return 'ox_ai_history_anon';
-}
-function _aiAdviceKey() {
-    return _aiHistoryKey().replace('ox_ai_history', 'ox_ai_advice');
-}
-window.__aiHistoryKey = _aiHistoryKey;
-window.__aiAdviceKey = _aiAdviceKey;
-
 const OX_AI = {
-    chatHistory: JSON.parse(localStorage.getItem(_aiHistoryKey()) || '[]'),
+    chatHistory: [],
     currentChatId: Date.now(),
-    adviceCount: 0,
-
-    // Initialize AI, load history, and run background advice
-    init: function() {
-        this._refreshHistory();
-        this.loadChat(this.currentChatId);
-        // PHASE4 — proactive AI alerts disabled; stock alerts via Notifications
-    },
-
-    _refreshHistory: function() {
-        try {
-            this.chatHistory = JSON.parse(localStorage.getItem(_aiHistoryKey()) || '[]');
-        } catch (e) { this.chatHistory = []; }
-        this.currentChatId = Date.now();
-    },
-
-    // Format markdown-like bold text
-    formatText: function(text) {
-        return text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
-    },
-
-    // Add message to UI and history
-    addMessage: function(role, text) {
-        const body = document.getElementById('ai-chat-body');
+    addMessage: function (role, text) {
+        var body = document.getElementById('ai-chat-body');
         if (body) {
-            body.innerHTML += `<div class="ai-msg ${role}">${this.formatText(text)}</div>`;
+            body.innerHTML += '<div class="ai-msg ' + role + '">' + text.replace(/\n/g, '<br>') + '</div>';
             body.scrollTop = body.scrollHeight;
         }
-        
-        let chat = this.chatHistory.find(c => c.id === this.currentChatId);
-        if (!chat) {
-            chat = { id: this.currentChatId, title: text.substring(0, 20) + '...', messages: [] };
-            this.chatHistory.push(chat);
-        }
-        chat.messages.push({ role: role, text: text });
-        localStorage.setItem(_aiHistoryKey(), JSON.stringify(this.chatHistory));
     },
-
-    // Process user input
-    processQuery: async function(text) {
-        const lower = text.toLowerCase();
-        
-        // 1. Navigation Intents
-        if (lower.includes('open ') || lower.includes('go to ') || lower.includes('navigate to ')) {
-            if (lower.includes('dashboard') || lower.includes('home')) return this.navigate('dashboard');
-            if (lower.includes('product')) return this.navigate('products');
-            if (lower.includes('sale')) return this.navigate('sales');
-            if (lower.includes('purchase')) return this.navigate('purchases');
-            if (lower.includes('claim')) return this.navigate('claims');
-            if (lower.includes('settings')) return this.navigate('settings');
+    processQuery: async function (text) {
+        var lower = text.toLowerCase();
+        var ai = this;
+        if (typeof db === 'undefined' || !db) return this.addMessage('bot', '⚠️ Local data not available right now.');
+        if (lower.includes('product')) {
+            try { var count = await db.products.count(); return this.addMessage('bot', 'You have **' + count + '** products in your database.'); }
+            catch (e) { return this.addMessage('bot', 'Could not read products.'); }
         }
-
-        // 2. Price / Stock Lookup
-        if (lower.includes('price') || lower.includes('stock') || lower.includes('find') || lower.includes('how much')) {
-            let term = lower.replace('what is the price of', '')
-                            .replace('how much is', '')
-                            .replace('find', '')
-                            .replace('stock of', '')
-                            .replace('in purchases', '')
-                            .replace('in products', '')
-                            .replace('?', '').trim();
-            
-            if (term.length > 2 && typeof db !== 'undefined' && db) {
-                try {
-                    const products = await db.products.toArray();
-                    const match = products.find(p => 
-                        (p.name && p.name.toLowerCase().includes(term)) || 
-                        (p.brand && p.brand.toLowerCase().includes(term))
-                    );
-                    
-                    if (match) {
-                        let reply = `I found **${match.name}** (${match.brand || 'No brand'}).\n`;
-                        reply += `💰 Price: **₵${match.selling_price}**\n`;
-                        reply += `📦 Stock: **${match.stock || 0}** left.`;
-                        
-                        if (lower.includes('purchase') || lower.includes('buy')) {
-                            reply += `\n\n*Tip: You can restock this item in the Purchases page.*`;
-                        }
-                        return reply;
-                    } else {
-                        return `I searched your inventory but couldn't find any product matching "${term}".`;
-                    }
-                } catch (e) { console.warn(e); }
-            }
+        if (lower.includes('sale')) {
+            try { var c = await db.sales.count(); return this.addMessage('bot', 'You have **' + c + '** recorded sales.'); }
+            catch (e) { return this.addMessage('bot', 'Could not read sales.'); }
         }
-
-        // 3. Batch Lookup
-        if (lower.includes('batch ')) {
-            const match = lower.match(/batch\s+(\d+)/);
-            if (match && match[1] && typeof db !== 'undefined' && db) {
-                const batchId = match[1];
-                try {
-                    const batches = await db.batches.toArray();
-                    const batch = batches.find(b => b.id == batchId || b.batch_id == batchId);
-                    if (batch) {
-                        return `📦 **Batch #${batchId}**\nProduct: ${batch.name || 'Unknown'}\nStatus: ${batch.remaining_quantity > 0 ? 'In Stock' : 'Depleted'}\nRemaining: **${batch.remaining_quantity}**\nClaimed: ${batch.claimed_quantity}\nSelling Price: ₵${batch.selling_price}`;
-                    }
-                } catch (e) {}
-            }
-        }
-
-        // 4. General Analytics (Fallback)
-        try {
-            if (typeof db !== 'undefined' && db) {
-                if (lower.includes('batch') || lower.includes('batches')) {
-                    const count = await db.batches.count();
-                    return `Currently, you have **${count}** batches in your inventory.`;
-                } else if (lower.includes('product')) {
-                    const count = await db.products.count();
-                    return `Currently, you have **${count}** products registered in your system.`;
-                } else if (lower.includes('sales') || lower.includes('profit')) {
-                    const sales = await db.sales.toArray();
-                    const total = sales.reduce((s, x) => s + (x.total || 0), 0);
-                    return `You have recorded **${sales.length}** sales, totaling **₵${total.toFixed(2)}**.`;
-                }
-            }
-        } catch (e) {}
-
-        // 5. Greetings / Default
-        if (lower.includes('hello') || lower.includes('hi') || lower.includes('hey')) {
-            return "Hello! 👋 How can I help you manage your store today? You can ask me to 'find MTN broadband', 'open products', or 'what should I buy?'.";
-        }
-
-        return "I'm your Smart POS Assistant. I can check stock, analyze sales, or navigate the app. Try asking: 'find iPhone 12', 'open dashboard', or 'what should I buy?'.";
-    },
-
-    // Navigation helper
-    navigate: function(view) {
-        // 1. Offline Shell Navigation
-        if (typeof switchView === 'function') {
-            try {
-                switchView(view);
-                return `🚀 Navigating to the **${view}** page.`;
-            } catch (e) {}
-        }
-        
-        // 2. Online Base Navigation
-        const routes = {
-            dashboard: '/',
-            products: '/products',
-            sales: '/sales',
-            purchases: '/purchases',
-            claims: '/claims',
-            settings: '/settings'
-        };
-        if (routes[view]) {
-            setTimeout(() => window.location.href = routes[view], 800);
-            return `🚀 Taking you to the **${view}** page...`;
-        }
-        return `I couldn't find the page "${view}".`;
-    },
-
-    // Run background analysis for proactive advice
-    runBackgroundAdvice: async function() {
-        if (typeof db === 'undefined' || !db) return;
-        
-        try {
-            // Wait a few seconds for data to load before analyzing
-            await new Promise(r => setTimeout(r, 3000));
-            
-            const products = await db.products.toArray();
-            const sales = await db.sales.toArray();
-            const batches = await db.batches.toArray();
-
-            if (!products.length || !sales.length) return;
-
-            // Find top selling products
-            const salesItems = await db.sales_items.toArray();
-            const qtyMap = {};
-            salesItems.forEach(item => {
-                if (item.product_id) qtyMap[item.product_id] = (qtyMap[item.product_id] || 0) + (item.quantity || 0);
-            });
-
-            const topProductId = Object.keys(qtyMap).sort((a, b) => qtyMap[b] - qtyMap[a])[0];
-            
-            if (topProductId) {
-                const product = products.find(p => p.id == topProductId);
-                if (product && product.stock < 10) {
-                    const msg = `⚠️ **Stock Alert**: **${product.name}** is your top seller but you only have **${product.stock}** left! Consider restocking.`;
-                    this.triggerAdviceBadge(msg);
-                }
-            }
-        } catch (e) {
-            console.warn('[AI Advice] Background analysis failed:', e);
-        }
-    },
-
-    // Show badge and store advice
-    triggerAdviceBadge: function(message) {
-        // PHASE4 — AI proactive alerts disabled; stock alerts via Notifications
-        return;
-    },
-
-    // Load a specific chat
-    loadChat: function(id) {
-        this.currentChatId = id;
-        const list = document.getElementById('ai-chat-history-list');
-        if (list) list.classList.add('hidden');
-        
-        const chat = this.chatHistory.find(c => c.id === id) || { id: id, title: 'New Chat', messages: [] };
-        const body = document.getElementById('ai-chat-body');
-        if (!body) return;
-        
-        if (chat.messages.length === 0) {
-            body.innerHTML = `<div class="ai-msg bot">Hello! 👋 I am your Smart Assistant. I can check stock, navigate pages, or guide you. Try asking "what should I buy?"</div>`;
-        } else {
-            body.innerHTML = chat.messages.map(m => `<div class="ai-msg ${m.role}">${this.formatText(m.text)}</div>`).join('');
-        }
-        
-        // Append unread advice
-        const adviceHistory = JSON.parse(localStorage.getItem(_aiAdviceKey()) || '[]');
-        if (adviceHistory.length > 0) {
-            adviceHistory.forEach(adv => {
-                body.innerHTML += `<div class="ai-msg bot" style="background:#fef3c7; color:#92400e; border:1px solid #fde68a;">${this.formatText(adv.text)}</div>`;
-            });
-            localStorage.removeItem(_aiAdviceKey()); // Clear after showing
-        }
-        
-        body.scrollTop = body.scrollHeight;
-    },
-
-    // Toggle Chat Window
-    toggleChat: function() {
-        const w = document.getElementById('ai-chat-window');
-        if (!w) return;
-        const isOpening = w.style.display !== 'flex';
-        w.style.display = isOpening ? 'flex' : 'none';
-        
-        if (isOpening) {
-            this.loadChat(this.currentChatId);
-            // Reset badge when opened
-            this.adviceCount = 0;
-            const badge = document.getElementById('ai-badge');
-            if (badge) badge.style.display = 'none';
-            
-            setTimeout(() => {
-                const inp = document.getElementById('ai-chat-input');
-                if (inp) inp.focus();
-            }, 100);
-        }
-    },
-
-    // Start New Chat
-    startNewChat: function(e) {
-        if (e) e.stopPropagation();
-        this.currentChatId = Date.now();
-        this.loadChat(this.currentChatId);
-        const list = document.getElementById('ai-chat-history-list');
-        if (list) list.classList.add('hidden');
-        const inp = document.getElementById('ai-chat-input');
-        if (inp) { inp.value = ''; inp.focus(); }
-    },
-
-    // Toggle History list
-    toggleHistory: function() {
-        const list = document.getElementById('ai-chat-history-list');
-        if (!list) return;
-        if (list.classList.contains('hidden')) {
-            if (this.chatHistory.length === 0) {
-                list.innerHTML = '<div style="padding:5px;color:#666;font-size:12px;">No previous chats.</div>';
-            } else {
-                list.innerHTML = this.chatHistory.map(c => `<div style="cursor:pointer; padding:5px; border-bottom:1px solid #ddd; font-size:13px;" onclick="OX_AI.loadChat(${c.id})">${c.title}</div>`).join('');
-            }
-            list.classList.remove('hidden');
-        } else {
-            list.classList.add('hidden');
-        }
-    },
-
-    // Send Message
-    sendMessage: async function() {
-        const inp = document.getElementById('ai-chat-input');
-        if(inp) { inp.style.height = 'auto'; inp.style.height = '36px'; }
-        const input = document.getElementById('ai-chat-input');
-        const text = input.value.trim();
-        if (!text) return;
-        input.value = '';
-
-        this.addMessage('user', text);
-
-        // Show typing indicator
-        const body = document.getElementById('ai-chat-body');
-        const typingId = 'typing-' + Date.now();
-        if (body) {
-            body.innerHTML += `<div class="ai-msg bot" id="${typingId}">...</div>`;
-            body.scrollTop = body.scrollHeight;
-        }
-
-        try {
-            const _ctx = await _buildAIContext();
-            const res = await fetch('/api/ai/chat', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ message: text, context: _ctx })
-            });
-            const data = await res.json();
-            let reply = data.success ? data.reply : "I couldn't process that right now.";
-
-            if (reply.includes('[NAVIGATE:')) {
-                const match = reply.match(/\[NAVIGATE:([^\]]+)\]/);
-                if (match && match[1]) {
-                    const page = match[1].trim();
-                    reply = reply.replace(match[0], '').trim();
-                    setTimeout(() => {
-                        const routes = {
-                            dashboard: '/', products: '/products', sales: '/sales',
-                            purchases: '/purchases', claims: '/claims',
-                            settings: '/settings', 'today-sales': '/today-sales',
-                            analytics: '/analytics', archive: '/archive',
-                            logs: '/logs', activities: '/activities',
-                            'admin/users': '/admin/users'
-                        };
-                        window.location.href = routes[page] || ('/' + page);
-                    }, 500);
-                }
-            }
-
-            const typingEl = document.getElementById(typingId);
-            if (typingEl) typingEl.remove();
-            this.addMessage('bot', reply);
-        } catch (e) {
-            const typingEl = document.getElementById(typingId);
-            if (typingEl) typingEl.remove();
-            this.addMessage('bot', 'Network error - could not reach the AI server. Please try again.');
-        }
+        this.addMessage('bot', 'Try asking "how many products do I have?" or "how many sales?".');
     }
 };
 
-// Global bindings for HTML onclick
-window.toggleAIChat = () => OX_AI.toggleChat();
-window.startNewChat = (e) => OX_AI.startNewChat(e);
-window.toggleChatHistory = () => OX_AI.toggleHistory();
-window.sendAIMessage = () => OX_AI.sendMessage();
-
-// Boot AI
-document.addEventListener('DOMContentLoaded', () => OX_AI.init());
-</script>
-
-<!-- ============================================================ -->
-<!-- AI_CHAT_DRAG_V2 — draggable chat window + keyboard escape     -->
-<!-- ============================================================ -->
-<script>
-(function () {
-    'use strict';
-    if (window.__AI_DRAG_V2) return;
-    window.__AI_DRAG_V2 = true;
-
-    var POS_KEY = 'ox_ai_win_pos_v2';
-
-    function initDrag() {
-        var win = document.getElementById('ai-chat-window');
-        var hdr = document.getElementById('ai-chat-header');
-        if (!win || !hdr) return;
-
-        var dragging = false, moved = false;
-        var sx = 0, sy = 0, sl = 0, st = 0;
-
-        function pt(e) { return e.touches ? e.touches[0] : e; }
-
-        function down(e) {
-            if (e.target.closest('button')) return;      // don't drag when tapping buttons
-            if (e.target.id === 'ai-chat-history-btn') return;
-            var p = pt(e); if (!p) return;
-
-            // Pin window to current pixel coords
-            var r = win.getBoundingClientRect();
-            win.style.left   = r.left + 'px';
-            win.style.top    = r.top + 'px';
-            win.style.right  = 'auto';
-            win.style.bottom = 'auto';
-            win.style.position = 'fixed';
-
-            sx = p.clientX; sy = p.clientY;
-            sl = r.left;    st = r.top;
-            dragging = true; moved = false;
-            hdr.style.cursor = 'grabbing';
-            var handle = document.getElementById('ai-chat-drag-handle');
-            if (handle) handle.style.cursor = 'grabbing';
-        }
-
-        function move(e) {
-            if (!dragging) return;
-            var p = pt(e); if (!p) return;
-            var dx = p.clientX - sx, dy = p.clientY - sy;
-            if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
-            if (!moved) return;
-
-            var w = win.offsetWidth, h = win.offsetHeight;
-            var nl = Math.min(Math.max(8, sl + dx), window.innerWidth  - w - 8);
-            var nt = Math.min(Math.max(8, st + dy), window.innerHeight - h - 8);
-            win.style.left = nl + 'px';
-            win.style.top  = nt + 'px';
-            if (e.cancelable) e.preventDefault();
-        }
-
-        function up() {
-            if (!dragging) return;
-            dragging = false;
-            hdr.style.cursor = 'grab';
-            var handle = document.getElementById('ai-chat-drag-handle');
-            if (handle) handle.style.cursor = 'grab';
-            if (moved) {
-                try {
-                    // PHASE-C -- size persistence
-                    localStorage.setItem(POS_KEY, JSON.stringify({
-                        left: win.style.left, top: win.style.top,
-                        width: win.offsetWidth, height: win.offsetHeight
-                    }));
-                } catch (e) {}
-            }
-        }
-
-        hdr.addEventListener('mousedown', down);
-        hdr.addEventListener('touchstart', down, { passive: true });
-        document.addEventListener('mousemove', move, { passive: false });
-        document.addEventListener('touchmove', move, { passive: false });
-        document.addEventListener('mouseup', up);
-        document.addEventListener('touchend', up);
-
-        // Restore saved position
-        try {
-            var saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
-            if (saved) {
-                if (saved.left && saved.top) {
-                    win.style.left   = saved.left;
-                    win.style.top    = saved.top;
-                    win.style.right  = 'auto';
-                    win.style.bottom = 'auto';
-                    win.style.position = 'fixed';
-                }
-                // PHASE-C -- size persistence
-                if (saved.width) win.style.width = saved.width + 'px';
-                if (saved.height) win.style.height = saved.height + 'px';
-            }
-        } catch (e) {}
-        // PHASE-C -- ResizeObserver saves when user drags corner
-        try {
-            if (window.ResizeObserver) {
-                var _lastSizeB = { w: win.offsetWidth, h: win.offsetHeight };
-                var _roB = new ResizeObserver(function () {
-                    var w = win.offsetWidth, h = win.offsetHeight;
-                    if (w === _lastSizeB.w && h === _lastSizeB.h) return;
-                    _lastSizeB.w = w; _lastSizeB.h = h;
-                    try {
-                        var savedB = JSON.parse(localStorage.getItem(POS_KEY) || 'null') || {};
-                        savedB.width = w; savedB.height = h;
-                        localStorage.setItem(POS_KEY, JSON.stringify(savedB));
-                    } catch (e) {}
-                });
-                _roB.observe(win);
-            }
-        } catch (e) {}
-
-        // Keyboard-aware: when input focused on small screens, lift window
-        var inp = document.getElementById('ai-chat-input');
-        if (inp && window.visualViewport) {
-            inp.addEventListener('focus', function () {
-                setTimeout(function () {
-                    var vv = window.visualViewport;
-                    var r = win.getBoundingClientRect();
-                    var overflowBottom = r.bottom - (vv.height - 12);
-                    if (overflowBottom > 0) {
-                        var newTop = Math.max(8, r.top - overflowBottom);
-                        win.style.top = newTop + 'px';
-                        win.style.left   = r.left + 'px';
-                        win.style.right  = 'auto';
-                        win.style.bottom = 'auto';
-                        win.style.position = 'fixed';
-                    }
-                }, 300);
-            });
-            // Restore on blur
-            inp.addEventListener('blur', function () {
-                setTimeout(function () {
-                    try {
-                        var saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
-                        if (saved && saved.left && saved.top) {
-                            win.style.left = saved.left;
-                            win.style.top  = saved.top;
-                        }
-                    } catch (e) {}
-                }, 100);
-            });
-        }
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initDrag);
-    } else {
-        setTimeout(initDrag, 50);
-    }
-    setTimeout(initDrag, 500);
-    setTimeout(initDrag, 1500);
-})();
-</script>
-
-<!-- ============================================================ -->
-<!-- TRACKER_V3 (minimal, always-on)                              -->
-<!-- ============================================================ -->
-<style>
-#ox-tracker-min {
-  position: fixed !important; top: 100px !important; right: 12px !important;
-  width: 300px !important; max-height: 55vh !important; overflow-y: auto !important;
-  background: rgba(0,0,0,0.95) !important; color: #0f0 !important;
-  font-family: monospace !important; font-size: 11px !important; line-height: 1.4 !important;
-  padding: 8px 10px !important; border-radius: 10px !important;
-  z-index: 2147483646 !important; border: 2px solid #0f0 !important;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.6) !important; display: none !important;
+function toggleAIChat() {
+    var win = document.getElementById('ai-chat-window');
+    if (win) win.style.display = win.style.display === 'flex' ? 'none' : 'flex';
 }
-#ox-tracker-min.show { display: block !important; }
-#ox-tracker-min .hdr {
-  display: flex !important; justify-content: space-between !important;
-  cursor: pointer !important; font-weight: bold !important;
-  padding-bottom: 4px !important; border-bottom: 1px solid #0f0 !important;
-  margin-bottom: 4px !important;
+window.toggleAIChat = toggleAIChat;
+
+function sendAIMessage() {
+    var input = document.getElementById('ai-chat-input');
+    if (!input) return;
+    var text = input.value.trim();
+    if (!text) return;
+    OX_AI.addMessage('user', text);
+    input.value = '';
+    setTimeout(function () { OX_AI.processQuery(text); }, 250);
 }
-#ox-tracker-min .ln { word-break: break-word !important; margin-bottom: 2px !important; }
-#ox-tracker-min .ln.err { color: #f87171 !important; font-weight: bold !important; }
-#ox-tracker-min .ln.warn { color: #fbbf24 !important; }
-#ox-tracker-min .ln.ok { color: #67e8f9 !important; }
+window.sendAIMessage = sendAIMessage;
 
-#ox-tracker-btn {
-  position: fixed !important;
-  top: 100px !important; right: 16px !important;
-  width: 56px !important; height: 56px !important;
-  border-radius: 50% !important; background: #dc2626 !important;
-  color: white !important; border: 3px solid #ffffff !important;
-  cursor: grab !important; font-size: 24px !important;
-  z-index: 2147483647 !important; display: flex !important;
-  align-items: center !important; justify-content: center !important;
-  box-shadow: 0 4px 16px rgba(220,38,38,0.8) !important;
-  user-select: none !important; touch-action: none !important;
-  animation: ox-tracker-pulse 1.8s ease-in-out infinite !important;
+function startNewChat(e) {
+    if (e) e.stopPropagation();
+    OX_AI.currentChatId = Date.now();
+    var body = document.getElementById('ai-chat-body');
+    if (body) body.innerHTML = '<div class="ai-msg bot">New chat started. How can I help? 👋</div>';
 }
-@keyframes ox-tracker-pulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 4px 16px rgba(220,38,38,0.8); }
-  50%      { transform: scale(1.08); box-shadow: 0 4px 24px rgba(220,38,38,1); }
+window.startNewChat = startNewChat;
+
+function toggleChatHistory() {
+    var list = document.getElementById('ai-chat-history-list');
+    if (list) list.classList.toggle('hidden');
 }
-</style>
-
-<button id="ox-tracker-btn" onclick="document.getElementById('ox-tracker-min').classList.toggle('show')">🐞</button>
-<div id="ox-tracker-min">
-  <div class="hdr" onclick="document.getElementById('ox-tracker-min').classList.remove('show')">
-    <span>🐞 Tracker</span>
-    <span style="cursor:pointer;">✕</span>
-  </div>
-  <div id="ox-tracker-lines"></div>
-</div>
-
-<script>
-(function(){
-  if (window.__OX_TRACKER_V3) return;
-  window.__OX_TRACKER_V3 = true;
-  var box = document.getElementById('ox-tracker-lines');
-  if (!box) return;
-  function add(cls, msg) {
-    var d = document.createElement('div');
-    d.className = 'ln ' + (cls || '');
-    var t = new Date();
-    d.textContent = String(t.getHours()).padStart(2,'0') + ':' +
-                    String(t.getMinutes()).padStart(2,'0') + ':' +
-                    String(t.getSeconds()).padStart(2,'0') + ' ' + msg;
-    box.appendChild(d);
-    box.scrollTop = box.scrollHeight;
-    while (box.children.length > 80) box.removeChild(box.firstChild);
-  }
-  window.__oxTrackLog = add;
-
-  // === TRACKER_V3_UPGRADE (Phase 2) ===
-  // XHR tracking
-  try {
-    var _xhrOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      try { add('warn', 'XHR: ' + method + ' ' + url); } catch(e) {}
-      return _xhrOpen.apply(this, arguments);
-    };
-    var _xhrSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function() {
-      try {
-        var self = this;
-        this.addEventListener('load', function() {
-          try { add(self.status >= 400 ? 'err' : 'ok', 'XHR-DONE: ' + self.status + ' ' + (self.responseURL || '')); } catch(e) {}
-        });
-        this.addEventListener('error', function() {
-          try { add('err', 'XHR-FAIL: ' + (self.responseURL || '')); } catch(e) {}
-        });
-      } catch(e) {}
-      return _xhrSend.apply(this, arguments);
-    };
-  } catch(e) {}
-
-  // Form submits
-  document.addEventListener('submit', function(e) {
-    try {
-      var f = e.target;
-      add('ok', 'FORM: ' + (f.action || location.href) + ' (' + (f.method || 'GET').toUpperCase() + ')');
-    } catch(err) {}
-  }, true);
-
-  // History navigation
-  try {
-    ['pushState', 'replaceState'].forEach(function(fn) {
-      var orig = history[fn];
-      history[fn] = function() {
-        try { add('ok', 'HISTORY.' + fn + ': ' + arguments[2]); } catch(e) {}
-        return orig.apply(this, arguments);
-      };
-    });
-    window.addEventListener('popstate', function() {
-      try { add('ok', 'HISTORY.popstate: ' + location.pathname + location.search); } catch(err) {}
-    });
-  } catch(e) {}
-
-  // Resource load failures (script/link/img)
-  window.addEventListener('error', function(e) {
-    if (e.target && e.target !== window && e.target.tagName && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK' || e.target.tagName === 'IMG')) {
-      try { add('err', 'RESOURCE-FAIL: ' + e.target.tagName + ' ' + (e.target.src || e.target.href || '')); } catch(err) {}
-    }
-  }, true);
-
-  // Online/offline
-  window.addEventListener('online', function() { try { add('ok', 'NET-EVENT: online'); } catch(e) {} });
-  window.addEventListener('offline', function() { try { add('warn', 'NET-EVENT: offline'); } catch(e) {} });
-
-  // Tab visibility
-  document.addEventListener('visibilitychange', function() {
-    try { add('ok', 'VISIBILITY: ' + document.visibilityState); } catch(e) {}
-  });
-
-  // Keyboard shortcut: Ctrl+Shift+T toggles the tracker panel
-  document.addEventListener('keydown', function(e) {
-    if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
-      var panel = document.getElementById('ox-tracker-min');
-      if (panel) panel.classList.toggle('show');
-    }
-  });
-
-  add('ok', 'Tracker V3 UPGRADE armed: XHR + forms + history + resources + visibility');
-  // === END TRACKER_V3_UPGRADE ===
-
-
-  // TRACKER_UPGRADE_V1 — See EVERYTHING
-  window.addEventListener('error', function(e) {
-    add('err', 'ERROR: ' + (e.message || 'unknown') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '?'));
-
-  });
-  window.addEventListener('unhandledrejection', function(e) {
-    add('err', 'PROMISE: ' + (e.reason && e.reason.message || e.reason || 'unknown'));
-
-  });
-
-  var _cerr = console.error;
-  console.error = function() {
-    try { add('err', 'console.error: ' + Array.from(arguments).map(function(a){ try { return typeof a === 'string' ? a : JSON.stringify(a); } catch(e) { return String(a); } }).join(' ')); } catch(e) {}
-    return _cerr.apply(console, arguments);
-  };
-  var _cwarn = console.warn;
-  console.warn = function() {
-    try { add('warn', Array.from(arguments).map(function(a){ try { return typeof a === 'string' ? a : JSON.stringify(a); } catch(e) { return String(a); } }).join(' ')); } catch(e) {}
-    return _cwarn.apply(console, arguments);
-  };
-  var _clog = console.log;
-  console.log = function() {
-    try { add('ok', 'LOG: ' + Array.from(arguments).map(function(a){ try { return typeof a === 'string' ? a : JSON.stringify(a); } catch(e) { return String(a); } }).join(' ')); } catch(e) {}
-    return _clog.apply(console, arguments);
-  };
-
-  // Log fetch requests
-  var _cfetch = window.fetch;
-  window.fetch = function() {
-    try {
-      var url = typeof arguments[0] === 'string' ? arguments[0] : (arguments[0] && arguments[0].url);
-      var method = (arguments[1] && arguments[1].method) || 'GET';
-      if (url && url.indexOf('sw.js') === -1) {
-        add('warn', 'NET: ' + method + ' ' + url);
-      }
-    } catch(e) {}
-    return _cfetch.apply(this, arguments);
-  };
-
-  // Log navigation clicks
-  document.addEventListener('click', function(e) {
-    var a = e.target.closest('a');
-    if (a && a.href && a.href.indexOf('javascript') === -1) {
-      add('ok', 'NAV: ' + a.getAttribute('href'));
-    }
-  });
-
-  add('ok', '✓ Tracker V3 armed — watching for JS errors, network, and actions');
-})();
-</script>
-
-<!-- ============================================================ -->
-<!-- DRAG_HANDLERS_V2 — draggable AI + Tracker buttons            -->
-<!-- with position persistence across reloads                     -->
-<!-- ============================================================ -->
-<script>
-(function() {
-  'use strict';
-  if (window.__OX_DRAG_INIT_V2) return;
-  window.__OX_DRAG_INIT_V2 = true;
-
-  function makeDraggable(el, storageKey) {
-    if (!el || el.dataset.draggable) return;
-    el.dataset.draggable = '1';
-    el.style.touchAction = 'none';
-    el.style.cursor = 'grab';
-
-    // Restore saved position
-    try {
-      var saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (saved && saved.left && saved.top) {
-        el.style.left   = saved.left;
-        el.style.top    = saved.top;
-        el.style.right  = 'auto';
-        el.style.bottom = 'auto';
-        el.style.position = 'fixed';
-      }
-    } catch (e) {}
-
-    let dragging = false, moved = false;
-    let startX = 0, startY = 0, startL = 0, startT = 0;
-
-    function pt(e) { return e.touches ? e.touches[0] : e; }
-
-    function onDown(e) {
-      const p = pt(e); if (!p) return;
-      dragging = true; moved = false;
-      startX = p.clientX; startY = p.clientY;
-      const r = el.getBoundingClientRect();
-      startL = r.left; startT = r.top;
-      el.style.transition = 'none';
-      el.style.cursor = 'grabbing';
-    }
-
-    function onMove(e) {
-      if (!dragging) return;
-      const p = pt(e); if (!p) return;
-      const dx = p.clientX - startX;
-      const dy = p.clientY - startY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
-      if (!moved) return;
-      if (e.cancelable) e.preventDefault();
-
-      const W = window.innerWidth, H = window.innerHeight;
-      const w = el.offsetWidth, h = el.offsetHeight;
-      const nl = Math.max(4, Math.min(W - w - 4, startL + dx));
-      const nt = Math.max(4, Math.min(H - h - 4, startT + dy));
-      el.style.left = nl + 'px';
-      el.style.top = nt + 'px';
-      el.style.right = 'auto';
-      el.style.bottom = 'auto';
-    }
-
-    function onUp() {
-      if (!dragging) return;
-      dragging = false;
-      el.style.cursor = 'grab';
-      el.style.transition = '';
-      if (moved) {
-        const r = el.getBoundingClientRect();
-        const W = window.innerWidth;
-        // Snap to nearest side
-        const snapL = (r.left + r.width / 2 < W / 2) ? 8 : (W - r.width - 8);
-        el.style.transition = 'left 0.2s ease';
-        el.style.left = snapL + 'px';
-        el.style.right = 'auto';
-        // Persist
-        try {
-          localStorage.setItem(storageKey, JSON.stringify({
-            left: snapL + 'px',
-            top:  el.style.top
-          }));
-        } catch (e) {}
-        setTimeout(function() { el.style.transition = ''; }, 250);
-      }
-    }
-
-    el.addEventListener('mousedown', onDown);
-    document.addEventListener('mousemove', onMove, {passive: false});
-    document.addEventListener('mouseup', onUp);
-    el.addEventListener('touchstart', onDown, {passive: true});
-    document.addEventListener('touchmove', onMove, {passive: false});
-    document.addEventListener('touchend', onUp);
-
-    // Block click that follows a drag
-    el.addEventListener('click', function(e) {
-      if (moved) { e.stopImmediatePropagation(); e.preventDefault(); moved = false; }
-    }, true);
-  }
-
-  function init() {
-    makeDraggable(document.getElementById('ai-assistant-btn'), 'ox_ai_btn_pos_v2');
-    makeDraggable(document.getElementById('ox-tracker-btn'),   'ox_tracker_btn_pos_v2');
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else { setTimeout(init, 100); }
-  setTimeout(init, 800);
-  setTimeout(init, 1500);
-})();
-</script>
-
-
-<!-- PHASE5_HEADS_UP_V1 -->
-<div id="ox-heads-up-container"></div>
-<style id="ox-heads-up-style">
-#ox-heads-up-container {
-    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
-    width: 90%; max-width: 400px; z-index: 2147483647;
-    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
-}
-.ox-heads-up {
-    background: rgba(30, 41, 59, 0.96); backdrop-filter: blur(10px);
-    border: 1px solid rgba(255,255,255,0.12); border-radius: 16px;
-    padding: 12px 16px; color: #e2e8f0; box-shadow: 0 10px 30px rgba(0,0,0,0.55);
-    display: flex; align-items: flex-start; gap: 12px;
-    animation: oxHUSlideDown 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-    pointer-events: auto; cursor: pointer; transition: transform 0.15s ease;
-}
-.ox-heads-up:hover { transform: scale(1.015); }
-.ox-heads-up.dismissing { animation: oxHUSlideUp 0.3s ease-in forwards; }
-.ox-heads-up .hu-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
-.ox-heads-up .hu-content { flex: 1; min-width: 0; }
-.ox-heads-up .hu-title { font-weight: 700; font-size: 0.9rem; margin-bottom: 2px; color: #f1f5f9; }
-.ox-heads-up .hu-msg { font-size: 0.8rem; color: #94a3b8; line-height: 1.35; }
-@keyframes oxHUSlideDown { from { transform: translateY(-140%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-.hu-actions { margin-top: 8px; display: flex; gap: 6px; }
-.hu-action-btn { background: rgba(0,207,207,0.2); color: #67e8f9; border: 1px solid rgba(0,207,207,0.4); padding: 4px 10px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; cursor: pointer; font-family: inherit; }
-.hu-action-btn:hover { background: rgba(0,207,207,0.35); }
-.notif-action-btn { background: rgba(0,207,207,0.2); color: #67e8f9; border: 1px solid rgba(0,207,207,0.4); padding: 3px 8px; border-radius: 5px; font-size: 0.68rem; font-weight: 700; cursor: pointer; margin-top: 6px; font-family: inherit; }
-.notif-action-btn:hover { background: rgba(0,207,207,0.35); }
-@keyframes oxHUSlideUp { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-140%); opacity: 0; } }
-</style>
-
-
-<script>
-// PHASE-GATE-TRACKER
-(function() {
-    const u = JSON.parse(localStorage.getItem('ox_user') || localStorage.getItem('ox_shell_user') || 'null');
-    const uname = u ? String(u.username || '').toLowerCase() : '';
-    if (uname !== 'oxbee') {
-        const btn = document.getElementById('ox-tracker-btn');
-        const min = document.getElementById('ox-tracker-min');
-        if (btn) btn.remove();
-        if (min) min.remove();
-        const style = document.getElementById('ox-tracker-pulse-style');
-        if (style) style.remove();
-    }
-})();
+window.toggleChatHistory = toggleChatHistory;
 </script>
 </body>
 </html>

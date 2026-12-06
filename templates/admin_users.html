@@ -1,88 +1,522 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<div class="flex justify-between items-center mb-6">
-    <div>
-        <h1 class="text-3xl font-bold text-gray-800">{{ t("admin.title") }}</h1>
-        <p class="text-sm text-gray-500 mt-1">{{ t("admin.subtitle") }}</p>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Admin Users (scoped under .au)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.au { max-width: 1400px; margin: 0 auto; }
+.au .hidden { display: none !important; }
+
+/* ---------- Header ---------- */
+.au-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.au-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+body.dark-theme .au-eyebrow { color: var(--gold-light); }
+.au-title {
+    font-family: var(--font-display) !important;
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-primary);
+}
+.au-rule {
+    height: 2px; width: 64px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin-top: 8px;
+}
+.au-sub {
+    font-size: 0.82rem;
+    color: var(--text-light);
+    margin: 6px 0 0;
+}
+.au-you {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    background: var(--hover-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
+}
+.au-you strong { color: var(--gold-deep); font-weight: 700; }
+body.dark-theme .au-you strong { color: var(--gold-light); }
+
+/* ---------- Offline banner ---------- */
+.au-offline {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+    border: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    background: #FBE0E0;
+    color: #8F2A2A;
+    font-weight: 500;
+}
+body.dark-theme .au-offline {
+    background: #4A1B1B; border-color: #7A2A2A; color: #F2A5A5;
+}
+
+/* ---------- Panels ---------- */
+.au-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    padding: 16px 18px;
+    margin-bottom: 18px;
+}
+.au-panel__title {
+    font-size: 1.02rem;
+    font-weight: 700;
+    margin: 0 0 14px;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+}
+
+/* ---------- Create-user form ---------- */
+.au-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
+.au-field { min-width: 160px; }
+.au-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+body.dark-theme .au-label { color: var(--gold-light); }
+
+.au input[type=text],
+.au input[type=password],
+.au select {
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    width: 100%;
+    min-width: 160px;
+}
+.au input[type=text]:focus,
+.au input[type=password]:focus,
+.au select:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .au input[type=text]:focus,
+body.dark-theme .au input[type=password]:focus,
+body.dark-theme .au select:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.au input::placeholder { color: var(--text-light); }
+
+/* ---------- Buttons ---------- */
+.au-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s, background 0.15s;
+    line-height: 1.2;
+}
+.au-btn:active { transform: scale(0.97); }
+.au-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.au-btn--gold {
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+}
+.au-btn--gold:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 4px 12px rgba(200,162,74,0.4);
+}
+.au-btn--soft {
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    border-color: var(--border-color);
+}
+.au-btn--soft:hover { background: var(--gold-soft); color: var(--text-primary); }
+
+/* ---------- Create message ---------- */
+.au-msg {
+    margin-top: 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    min-height: 1em;
+}
+.au-msg.text-green-500 { color: var(--success, #3E9B6A) !important; }
+.au-msg.text-red-500   { color: var(--danger, #D64545) !important; }
+
+/* ---------- Table ---------- */
+.au-table-wrap {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    overflow-x: auto;
+}
+.au-table {
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+}
+.au-table thead {
+    background: var(--hover-bg);
+    border-bottom: 1px solid var(--border-color);
+}
+.au-table th {
+    text-align: left;
+    padding: 11px 18px;
+    font-size: 0.64rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    white-space: nowrap;
+}
+body.dark-theme .au-table th { color: var(--gold-light); }
+.au-table tbody tr {
+    border-bottom: 1px solid var(--border-color);
+    transition: background 0.15s;
+}
+.au-table tbody tr:last-child { border-bottom: 0; }
+.au-table tbody tr:hover { background: var(--gold-soft); }
+.au-table td {
+    padding: 11px 18px;
+    color: var(--text-secondary);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.au-table td strong { color: var(--text-primary); font-weight: 700; }
+
+/* ---------- Role badges ---------- */
+.au-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+.au-badge--user {
+    background: #DDF2E5;
+    color: #1F6B45;
+    border-color: #B7E0C7;
+}
+.au-badge--admin {
+    background: #FBE0E0;
+    color: #8F2A2A;
+    border-color: #F0BABA;
+}
+.au-badge--protected {
+    background: #FBE0E0;
+    color: #8F2A2A;
+    border-color: #F0BABA;
+}
+body.dark-theme .au-badge--user {
+    background: #123A28; color: #7FD3A5; border-color: #1F5A3E;
+}
+body.dark-theme .au-badge--admin,
+body.dark-theme .au-badge--protected {
+    background: #4A1B1B; color: #F2A5A5; border-color: #6E2A2A;
+}
+
+/* ---------- Row actions ---------- */
+.au-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.au-actions a,
+.au-actions button {
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-decoration: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    font-family: inherit;
+    transition: color 0.15s;
+    letter-spacing: 0.01em;
+}
+.au-action-edit {
+    color: var(--gold-deep) !important;
+}
+.au-action-edit:hover { color: var(--gold) !important; }
+body.dark-theme .au-action-edit { color: var(--gold-light) !important; }
+body.dark-theme .au-action-edit:hover { color: var(--gold) !important; }
+
+.au-action-role {
+    color: #2B5C99 !important;
+}
+.au-action-role:hover { color: #1C436F !important; }
+body.dark-theme .au-action-role { color: #9CC0F0 !important; }
+body.dark-theme .au-action-role:hover { color: #BFD3EE !important; }
+
+.au-action-delete {
+    color: var(--danger, #D64545) !important;
+}
+.au-action-delete:hover { filter: brightness(0.85); }
+
+.au-action-locked {
+    color: var(--text-light) !important;
+    opacity: 0.6;
+    cursor: not-allowed !important;
+}
+.au-protected-note {
+    font-size: 0.72rem;
+    color: var(--text-light);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.au-you-tag {
+    font-size: 0.68rem;
+    color: var(--text-light);
+    font-weight: 600;
+    margin-left: 4px;
+    letter-spacing: 0.02em;
+}
+.au-lock-icon {
+    font-size: 0.8rem;
+    margin-left: 4px;
+    color: var(--danger, #D64545);
+}
+
+/* Empty / loading row inside table */
+.au-table td.au-empty {
+    text-align: center;
+    padding: 24px 12px;
+    color: var(--text-light);
+    font-size: 0.86rem;
+    white-space: normal;
+}
+
+/* ---------- Error modal ---------- */
+.au-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,8,4,.62);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 900;
+}
+.au-modal__box {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 18px;
+    border-top: 4px solid var(--gold);
+    width: 100%;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.au-modal__head {
+    flex-shrink: 0;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.au-modal__head h3 {
+    font-size: 1.02rem;
+    margin: 0;
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+.au-modal__x {
+    background: none;
+    border: 0;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--text-light);
+    cursor: pointer;
+    padding: 0 6px;
+    border-radius: 8px;
+}
+.au-modal__x:hover { color: var(--text-primary); background: var(--hover-bg); }
+.au-modal__body {
+    padding: 16px 18px;
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+.au-modal__body .au-err-icon {
+    font-size: 1.6rem;
+    color: var(--danger, #D64545);
+    display: block;
+    margin-bottom: 6px;
+}
+.au-modal__body p { margin: 0 0 8px; }
+.au-modal__details {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.74rem;
+    color: var(--text-light);
+}
+.au-modal__details strong { color: var(--text-secondary); }
+.au-modal__foot {
+    flex-shrink: 0;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+    .au-title { font-size: 1.6rem; }
+    .au-panel { padding: 12px; }
+    .au-form { gap: 10px; }
+    .au-field { width: 100%; min-width: 0; }
+    .au-field input, .au-field select { width: 100%; }
+    .au-table th, .au-table td { padding: 9px 12px; }
+    .au-modal { padding: 8px; }
+}
+</style>
+
+<div class="au">
+
+    <!-- Header -->
+    <header class="au-head">
+        <div>
+            <div class="au-eyebrow">AMESS COSMETICS · ADMIN</div>
+            <h1 class="au-title">{{ t("admin.title") }}</h1>
+            <div class="au-rule"></div>
+            <p class="au-sub">{{ t("admin.subtitle") }}</p>
+        </div>
+        <div class="au-you">
+            <span>{{ t("admin.you_are") }} <strong>{{ current_user.username }}</strong></span>
+        </div>
+    </header>
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="au-offline hidden">
+        {{ t("admin.offline_banner") }}
     </div>
-    <div class="text-sm text-gray-500">
-        <span class="bg-green-100 text-green-800 px-2 py-1 rounded">{{ t("admin.you_are") }} {{ current_user.username }}</span>
+
+    <!-- Hidden inputs to store current user info -->
+    <input type="hidden" id="currentUserId" value="{{ current_user.id|default(0) }}">
+    <input type="hidden" id="currentUsername" value="{{ current_user.username|default('') }}">
+
+    <!-- Create user form -->
+    <section class="au-panel">
+        <h2 class="au-panel__title">{{ t("admin.create_title") }}</h2>
+        <form id="createUserForm" class="au-form">
+            <div class="au-field">
+                <label class="au-label" for="newUsername">{{ t("admin.username") }}</label>
+                <input type="text" id="newUsername" required autocomplete="off">
+            </div>
+            <div class="au-field">
+                <label class="au-label" for="newPassword">{{ t("admin.password") }}</label>
+                <input type="password" id="newPassword" required autocomplete="new-password">
+            </div>
+            <div class="au-field">
+                <label class="au-label" for="newRole">{{ t("admin.role") }}</label>
+                <select id="newRole">
+                    <option value="user">{{ t("admin.role_user") }}</option>
+                    <option value="admin">{{ t("admin.role_admin") }}</option>
+                </select>
+            </div>
+            <button type="submit" class="au-btn au-btn--gold">
+                {{ t("admin.create_btn") }}
+            </button>
+        </form>
+        <div id="createMessage" class="au-msg"></div>
+    </section>
+
+    <!-- Users table -->
+    <div class="au-table-wrap">
+        <table class="au-table">
+            <thead>
+                <tr>
+                    <th>{{ t("admin.th_id") }}</th>
+                    <th>{{ t("admin.th_username") }}</th>
+                    <th>{{ t("admin.th_role") }}</th>
+                    <th>{{ t("admin.th_created") }}</th>
+                    <th>{{ t("admin.th_actions") }}</th>
+                </tr>
+            </thead>
+            <tbody id="usersTableBody">
+                <!-- rows inserted by JS -->
+            </tbody>
+        </table>
     </div>
-</div>
 
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("admin.offline_banner") }}
-</div>
-
-<!-- Hidden input to store current user ID -->
-<input type="hidden" id="currentUserId" value="{{ current_user.id|default(0) }}">
-<input type="hidden" id="currentUsername" value="{{ current_user.username|default('') }}">
-
-<!-- Create User Form -->
-<div class="bg-white rounded-lg shadow p-6 mb-8">
-    <h2 class="text-xl font-semibold mb-4">{{ t("admin.create_title") }}</h2>
-    <form id="createUserForm" class="flex flex-wrap gap-4 items-end">
-        <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("admin.username") }}</label>
-            <input type="text" id="newUsername" required autocomplete="off"
-                   class="mt-1 px-3 py-2 border border-gray-300 rounded-md focus:ring focus:ring-indigo-200 w-48">
-        </div>
-        <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("admin.password") }}</label>
-            <input type="password" id="newPassword" required autocomplete="new-password"
-                   class="mt-1 px-3 py-2 border border-gray-300 rounded-md focus:ring focus:ring-indigo-200 w-48">
-        </div>
-        <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("admin.role") }}</label>
-            <select id="newRole" class="mt-1 px-3 py-2 border border-gray-300 rounded-md">
-                <option value="user">{{ t("admin.role_user") }}</option>
-                <option value="admin">{{ t("admin.role_admin") }}</option>
-            </select>
-        </div>
-        <button type="submit" class="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-md transition">
-            {{ t("admin.create_btn") }}
-        </button>
-    </form>
-    <div id="createMessage" class="mt-2 text-sm"></div>
-</div>
-
-<!-- Users Table -->
-<div class="bg-white rounded-lg shadow overflow-x-auto">
-    <table class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-gray-50">
-            <tr>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t("admin.th_id") }}</th>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t("admin.th_username") }}</th>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t("admin.th_role") }}</th>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t("admin.th_created") }}</th>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t("admin.th_actions") }}</th>
-            </tr>
-        </thead>
-        <tbody id="usersTableBody" class="bg-white divide-y divide-gray-200">
-            <!-- rows inserted by JS -->
-        </tbody>
-    </table>
-</div>
-
-<!-- ========== ERROR MODAL ========== -->
-<div id="errorModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-96 max-w-lg p-6">
-        <div class="flex items-start gap-3">
-            <div class="text-3xl text-red-500">❌</div>
-            <div class="flex-1">
-                <h3 class="text-lg font-bold text-gray-800">{{ t("admin.cannot_delete") }}</h3>
-                <p id="errorModalMessage" class="text-sm text-gray-700 mt-1"></p>
-                <div id="errorModalDetails" class="text-xs text-gray-500 mt-2 border-t pt-2 hidden">
+    <!-- ========== ERROR MODAL ========== -->
+    <div id="errorModal" class="au-modal hidden">
+        <div class="au-modal__box">
+            <div class="au-modal__head">
+                <h3>{{ t("admin.cannot_delete") }}</h3>
+                <button type="button" onclick="closeErrorModal()" class="au-modal__x" aria-label="Close">&times;</button>
+            </div>
+            <div class="au-modal__body">
+                <span class="au-err-icon">❌</span>
+                <p id="errorModalMessage"></p>
+                <div id="errorModalDetails" class="au-modal__details hidden">
                     <strong>Details:</strong> <span id="errorModalDetailsText"></span>
                 </div>
             </div>
-        </div>
-        <div class="flex justify-end mt-4">
-            <button onclick="closeErrorModal()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded">
-                {{ t("admin.ok") }}
-            </button>
+            <div class="au-modal__foot">
+                <button type="button" onclick="closeErrorModal()" class="au-btn au-btn--soft">
+                    {{ t("admin.ok") }}
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -94,34 +528,30 @@
         // ---------- Offline banner ----------
         function updateOfflineBanner() {
             const banner = document.getElementById('offlineBanner');
+            if (!banner) return;
             if (!navigator.onLine) banner.classList.remove('hidden');
             else banner.classList.add('hidden');
         }
         window.addEventListener('online', updateOfflineBanner);
         window.addEventListener('offline', updateOfflineBanner);
 
-        // Get the logged-in user's ID and username from hidden inputs
+        // Current user info
         const currentUserId = parseInt(document.getElementById('currentUserId').value) || 0;
         const currentUsername = document.getElementById('currentUsername').value || '';
 
         // ========== DEXIE CACHE HELPERS ==========
         const CACHE_KEY = 'admin_users';
         const TIMESTAMP_KEY = 'admin_users_timestamp';
-        const CACHE_MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
+        const CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
 
         async function getCacheTable() {
             if (!db) return null;
-            try {
-                // Try to get the cache table (it might not exist yet)
-                return db.cache || db.table('cache');
-            } catch (e) {
-                return null;
-            }
+            try { return db.cache || db.table('cache'); }
+            catch (e) { return null; }
         }
 
         async function storeUsersInCache(users) {
             if (!db) {
-                // Fallback to localStorage
                 try {
                     localStorage.setItem(CACHE_KEY, JSON.stringify(users));
                     localStorage.setItem(TIMESTAMP_KEY, Date.now().toString());
@@ -133,19 +563,19 @@
                 if (table) {
                     await table.put({ key: CACHE_KEY, value: users, timestamp: Date.now() });
                 } else {
-                    // Fallback to localStorage
                     localStorage.setItem(CACHE_KEY, JSON.stringify(users));
                     localStorage.setItem(TIMESTAMP_KEY, Date.now().toString());
                 }
             } catch (e) {
                 console.warn('Failed to store in Dexie, using localStorage', e);
-                localStorage.setItem(CACHE_KEY, JSON.stringify(users));
-                localStorage.setItem(TIMESTAMP_KEY, Date.now().toString());
+                try {
+                    localStorage.setItem(CACHE_KEY, JSON.stringify(users));
+                    localStorage.setItem(TIMESTAMP_KEY, Date.now().toString());
+                } catch (e2) {}
             }
         }
 
         async function loadUsersFromCache() {
-            // Try Dexie first
             if (db) {
                 try {
                     const table = await getCacheTable();
@@ -153,20 +583,13 @@
                         const entry = await table.get(CACHE_KEY);
                         if (entry && entry.value) {
                             const age = Date.now() - (entry.timestamp || 0);
-                            if (age < CACHE_MAX_AGE) {
-                                return entry.value;
-                            } else {
-                                // Stale – remove
-                                await table.delete(CACHE_KEY);
-                                return null;
-                            }
+                            if (age < CACHE_MAX_AGE) return entry.value;
+                            await table.delete(CACHE_KEY);
+                            return null;
                         }
                     }
-                } catch (e) {
-                    console.warn('Dexie cache read failed', e);
-                }
+                } catch (e) { console.warn('Dexie cache read failed', e); }
             }
-            // Fallback to localStorage
             try {
                 const raw = localStorage.getItem(CACHE_KEY);
                 const ts = parseInt(localStorage.getItem(TIMESTAMP_KEY) || '0');
@@ -177,9 +600,7 @@
                     return null;
                 }
                 return JSON.parse(raw);
-            } catch (e) {
-                return null;
-            }
+            } catch (e) { return null; }
         }
 
         // ---------- Error Modal ----------
@@ -202,33 +623,36 @@
         function closeErrorModal() {
             document.getElementById('errorModal').classList.add('hidden');
         }
-        document.getElementById('errorModal').addEventListener('click', function(e) {
+        // Expose globally for inline onclick
+        window.closeErrorModal = closeErrorModal;
+
+        document.getElementById('errorModal').addEventListener('click', function (e) {
             if (e.target === this) closeErrorModal();
         });
 
         // ---------- Render users table ----------
         function getStatusBadge(role, isProtected) {
             if (isProtected) {
-                return '<span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">🔒 Protected</span>';
+                return '<span class="au-badge au-badge--protected">🔒 Protected</span>';
             }
             if (role === 'admin') {
-                return '<span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">Admin</span>';
+                return '<span class="au-badge au-badge--admin">Admin</span>';
             }
-            return '<span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">User</span>';
+            return '<span class="au-badge au-badge--user">User</span>';
         }
 
         function escapeHtml(text) {
-            if (!text) return '';
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+            if (text === null || text === undefined) return '';
+            return String(text).replace(/[&<>"']/g, function (m) {
+                return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m];
+            });
         }
 
         function renderUsers(users) {
             const tbody = document.getElementById('usersTableBody');
             tbody.innerHTML = '';
             if (!users || users.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-gray-500">No users found.</td></tr>`;
+                tbody.innerHTML = '<tr><td colspan="5" class="au-empty">No users found.</td></tr>';
                 return;
             }
             users.forEach(user => {
@@ -238,35 +662,35 @@
                 const statusBadge = getStatusBadge(user.role, isProtected);
 
                 tr.innerHTML = `
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${user.id}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        ${escapeHtml(user.username)}
-                        ${isCurrentUser ? ' <span class="text-xs text-gray-400">(You)</span>' : ''}
-                        ${isProtected ? ' <span class="text-xs text-red-500 font-bold">🔒</span>' : ''}
+                    <td>${user.id}</td>
+                    <td>
+                        <strong>${escapeHtml(user.username)}</strong>
+                        ${isCurrentUser ? ' <span class="au-you-tag">(You)</span>' : ''}
+                        ${isProtected ? ' <span class="au-lock-icon">🔒</span>' : ''}
                     </td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm">
-                        ${statusBadge}
-                    </td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${user.created_at ? new Date(user.created_at).toLocaleString() : '—'}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
-                        <a href="/admin/users/${user.id}/edit" 
-                           class="text-blue-600 hover:text-blue-900 ${isProtected ? 'opacity-50 cursor-not-allowed' : ''}"
-                           ${isProtected ? 'onclick="return false;" title="Cannot edit system administrator"' : ''}>
-                            ✏️ Edit
-                        </a>
+                    <td>${statusBadge}</td>
+                    <td>${user.created_at ? new Date(user.created_at).toLocaleString() : '—'}</td>
+                    <td>
+                        <div class="au-actions">
+                            <a href="/admin/users/${user.id}/edit"
+                               class="au-action-edit ${isProtected ? 'au-action-locked' : ''}"
+                               ${isProtected ? 'onclick="return false;" title="Cannot edit system administrator"' : ''}>
+                                ✏️ Edit
+                            </a>
 
-                        ${!isCurrentUser && !isProtected ? `
-                            <button class="role-toggle text-indigo-600 hover:text-indigo-900 ml-2" 
-                                    data-id="${user.id}" 
-                                    data-role="${user.role === 'admin' ? 'user' : 'admin'}">
-                                ${user.role === 'admin' ? 'Demote' : 'Promote'}
-                            </button>
-                            <button class="delete-user text-red-600 hover:text-red-900 ml-2" data-id="${user.id}">Delete</button>
-                        ` : ''}
+                            ${!isCurrentUser && !isProtected ? `
+                                <button class="role-toggle au-action-role"
+                                        data-id="${user.id}"
+                                        data-role="${user.role === 'admin' ? 'user' : 'admin'}">
+                                    ${user.role === 'admin' ? 'Demote' : 'Promote'}
+                                </button>
+                                <button class="delete-user au-action-delete" data-id="${user.id}">Delete</button>
+                            ` : ''}
 
-                        ${isProtected && !isCurrentUser ? `
-                            <span class="text-gray-400 text-xs ml-2">🔒 System Protected</span>
-                        ` : ''}
+                            ${isProtected && !isCurrentUser ? `
+                                <span class="au-protected-note">🔒 System Protected</span>
+                            ` : ''}
+                        </div>
                     </td>
                 `;
                 tbody.appendChild(tr);
@@ -274,7 +698,7 @@
 
             // Attach role toggle events
             document.querySelectorAll('.role-toggle').forEach(btn => {
-                btn.addEventListener('click', async function() {
+                btn.addEventListener('click', async function () {
                     if (!navigator.onLine) {
                         alert('You are offline. Please connect to the internet to change roles.');
                         return;
@@ -290,7 +714,7 @@
                         });
                         const data = await res.json();
                         if (data.success) {
-                            loadUsers(true); // force refresh from API
+                            loadUsers(true);
                         } else {
                             showErrorModal('Failed to update role', data.error || 'Unknown error');
                         }
@@ -302,7 +726,7 @@
 
             // Attach delete events
             document.querySelectorAll('.delete-user').forEach(btn => {
-                btn.addEventListener('click', async function() {
+                btn.addEventListener('click', async function () {
                     if (!navigator.onLine) {
                         alert('You are offline. Please connect to the internet to delete users.');
                         return;
@@ -329,37 +753,31 @@
         async function loadUsers(forceRefresh = false) {
             updateOfflineBanner();
 
-            // 1. Always load from cache immediately
             const cached = await loadUsersFromCache();
             if (cached) {
                 renderUsers(cached);
             } else {
-                // No cache yet – show loading state
                 document.getElementById('usersTableBody').innerHTML =
-                    `<tr><td colspan="5" class="text-center py-4 text-gray-500">Loading users...</td></tr>`;
+                    '<tr><td colspan="5" class="au-empty">Loading users…</td></tr>';
             }
 
-            // 2. If online, fetch fresh data from API and update cache
             if (navigator.onLine && (forceRefresh || !cached)) {
                 try {
                     const res = await fetch('/api/admin/users');
                     if (!res.ok) throw new Error('Failed to fetch users');
                     const users = await res.json();
-                    // Store in cache and re-render
                     await storeUsersInCache(users);
                     renderUsers(users);
                 } catch (err) {
                     console.warn('⚠️ API fetch failed, using cache', err.message);
-                    // If we had no cache, show error
                     if (!cached) {
                         document.getElementById('usersTableBody').innerHTML =
-                            `<tr><td colspan="5" class="text-center py-4 text-red-500">${err.message}</td></tr>`;
+                            `<tr><td colspan="5" class="au-empty" style="color: var(--danger, #D64545);">${escapeHtml(err.message)}</td></tr>`;
                     }
                 }
             } else if (!navigator.onLine && !cached) {
-                // Offline and no cache
                 document.getElementById('usersTableBody').innerHTML =
-                    `<tr><td colspan="5" class="text-center py-4 text-red-500">No cached users available offline. Please connect to the internet.</td></tr>`;
+                    '<tr><td colspan="5" class="au-empty" style="color: var(--danger, #D64545);">No cached users available offline. Please connect to the internet.</td></tr>';
             }
         }
 
@@ -376,7 +794,7 @@
             const msg = document.getElementById('createMessage');
 
             if (!username || !password) {
-                msg.className = 'text-red-500';
+                msg.className = 'au-msg text-red-500';
                 msg.textContent = 'Username and password are required.';
                 return;
             }
@@ -389,17 +807,17 @@
                 });
                 const data = await res.json();
                 if (data.success) {
-                    msg.className = 'text-green-500';
+                    msg.className = 'au-msg text-green-500';
                     msg.textContent = 'User created successfully!';
                     document.getElementById('newUsername').value = '';
                     document.getElementById('newPassword').value = '';
-                    loadUsers(true); // force refresh from API
+                    loadUsers(true);
                 } else {
-                    msg.className = 'text-red-500';
+                    msg.className = 'au-msg text-red-500';
                     msg.textContent = 'Error: ' + (data.error || 'Unknown error');
                 }
             } catch (err) {
-                msg.className = 'text-red-500';
+                msg.className = 'au-msg text-red-500';
                 msg.textContent = 'Network error: ' + err.message;
             }
         });
@@ -409,7 +827,7 @@
         loadUsers();
 
         // ---------- Refresh when coming online ----------
-        window.addEventListener('online', function() {
+        window.addEventListener('online', function () {
             loadUsers(true);
         });
     });

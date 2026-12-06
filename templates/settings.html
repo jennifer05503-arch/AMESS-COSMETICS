@@ -3,8 +3,26 @@
 {% block content %}
 {% set _cfg = config if config is defined else {} %}
 {% set is_admin = current_user and ((current_user.role == 'admin') or ((current_user.username|default(''))|lower == 'oxbee')) %}
+{% set is_oxbee = current_user and ((current_user.username|default(''))|lower == 'oxbee') %}
 {% set app_version = app_version|default(_cfg.get('APP_VERSION', 'v1.0.0')) %}
 {% set app_env     = app_env    |default(_cfg.get('APP_ENV', 'development')) %}
+{% set _as = app_settings or {} %}
+
+<!-- All server values for the JS blocks (no Jinja in <script>) -->
+<div id="settingsPageData"
+     data-t-save="{{ t('settings.save')|e }}"
+     data-t-saving="{{ t('settings.saving')|e }}"
+     data-t-save-ok="{{ t('settings.save_ok')|e }}"
+     data-t-save-fail="{{ t('settings.save_fail')|e }}"
+     data-t-mode-mobile="{{ t('settings.mode_mobile')|e }}"
+     data-t-mode-desktop="{{ t('settings.mode_desktop')|e }}"
+     data-t-online-yes="{{ t('settings.online_yes')|e }}"
+     data-t-online-no="{{ t('settings.online_no')|e }}"
+     data-is-oxbee="{{ 'true' if is_oxbee else 'false' }}"
+     data-orig-dev-name="{{ _as.receipt_dev_name or '' }}"
+     data-orig-dev-contact="{{ _as.receipt_dev_contact or '' }}"
+     style="display:none"></div>
+
 <div class="p-4 md:p-6 space-y-6">
 
     <!-- Header -->
@@ -101,7 +119,7 @@
             </div>
         </div>
 
-        <!-- ===== TYPOGRAPHY (NEW) ===== -->
+        <!-- ===== TYPOGRAPHY ===== -->
         <div class="mb-6 pb-6 border-b border-gray-100">
             <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
                 <i class="fas fa-font text-amber-500"></i> {{ t('settings.section.typography') }}
@@ -131,8 +149,7 @@
             </div>
         </div>
 
-        
-        <!-- ===== LOW STOCK (NEW) ===== -->
+        <!-- ===== LOW STOCK ===== -->
         {% if current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
 <div class="mb-6 pb-6 border-b border-gray-100">
             <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
@@ -243,7 +260,6 @@
             </div>
         </div>
 
-        
         <!-- ===== SESSION INFO ===== -->
         {% if current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
 <div class="mb-2">
@@ -271,31 +287,223 @@
         </div>
 {% endif %}
 
-    </div><!-- low_stock_section_admin_gated --><!-- currency_section_admin_gated -->
+    </div><!-- /settings form card -->
+
+    {# ============================================================
+       SHOP SETTINGS (admin only) — categories + customer receipt
+       Developer info ("Powered by") is locked to the sysadmin
+       (oxbee) only. Normal admins see it read-only.
+       ============================================================ #}
+    {% if is_admin %}
+    <div id="shopSettings" data-no-cat-swap class="space-y-6">
+
+        <!-- ===== SHOP CATEGORIES ===== -->
+        <div class="bg-white rounded-2xl shadow-sm p-4 md:p-6 border border-gray-100/80">
+            <h3 class="text-base font-semibold text-gray-700 mb-1 flex items-center gap-2">
+                <i class="fas fa-tags text-emerald-500"></i> Shop categories
+            </h3>
+            <p class="text-xs text-gray-500 mb-4">
+                The two product groups your shop sells. These names appear in the sidebar, page titles, tables, forms and reports.
+            </p>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="ssCat1" class="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Category 1 name</label>
+                    <input type="text" id="ssCat1" maxlength="40" value="{{ _as.accessory_label or '' }}" placeholder="e.g. Hair &amp; Wigs"
+                           class="w-full border border-gray-200 rounded-xl px-4 py-2 text-sm focus:ring-2 focus:ring-amber-400 outline-none bg-white">
+                    <p class="text-xs text-gray-400 mt-1">Open category: products can also be given any other name you type, except the Category 2 name.</p>
+                </div>
+                <div>
+                    <label for="ssCat2" class="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Category 2 name</label>
+                    <input type="text" id="ssCat2" maxlength="40" value="{{ _as.screen_label or '' }}" placeholder="e.g. Body Lotions &amp; Sprays"
+                           class="w-full border border-gray-200 rounded-xl px-4 py-2 text-sm focus:ring-2 focus:ring-amber-400 outline-none bg-white">
+                    <p class="text-xs text-gray-400 mt-1">Fixed category: everything added on its pages is saved under this name only.</p>
+                </div>
+            </div>
+
+            <label class="mt-4 flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" id="ssShow2" class="h-4 w-4 rounded" {% if _as.show_screen_pages in (1, '1', True) %}checked{% endif %}>
+                <span class="text-sm text-gray-700">Show Category 2 pages in the sidebar</span>
+            </label>
+
+            <p class="text-xs text-gray-400 mt-3">
+                Only the <b>names shown on screen</b> change. Existing products and sales keep their saved category, so nothing is lost or re-sorted.
+            </p>
+        </div>
+
+        <!-- ===== CUSTOMER RECEIPT ===== -->
+        <div class="bg-white rounded-2xl shadow-sm p-4 md:p-6 border border-gray-100/80">
+            <h3 class="text-base font-semibold text-gray-700 mb-1 flex items-center gap-2">
+                <i class="fas fa-receipt text-blue-500"></i> Customer receipt
+            </h3>
+            <p class="text-xs text-gray-500 mb-4">What is printed on every receipt. The preview updates as you type.</p>
+
+            {% if not is_oxbee %}
+            <div class="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                <span class="text-base leading-none mt-0.5">🔒</span>
+                <span>
+                    <b>Developer credit is locked.</b>
+                    Only the system administrator (<code>oxbee</code>) can edit the <b>“Powered by” name</b> and <b>contact</b> at the bottom of the receipt. Your other receipt details still save normally.
+                </span>
+            </div>
+            {% endif %}
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="space-y-3">
+                    <div>
+                        <label for="ssShop" class="block text-xs font-medium text-gray-700 mb-1">Shop name</label>
+                        <input type="text" id="ssShop" maxlength="60" value="{{ _as.receipt_shop_name or '' }}" placeholder="AMESS COSMETICS"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="ssComp" class="block text-xs font-medium text-gray-700 mb-1">Tagline (under the name)</label>
+                        <input type="text" id="ssComp" maxlength="80" value="{{ _as.receipt_complement or '' }}" placeholder="HAIR, WIGS, BODY LOTIONS &amp; SPRAYS"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="ssPhone" class="block text-xs font-medium text-gray-700 mb-1">Shop phone</label>
+                        <input type="text" id="ssPhone" maxlength="40" value="{{ _as.receipt_phone or '' }}" placeholder="024 000 0000"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="ssEmail" class="block text-xs font-medium text-gray-700 mb-1">Shop email</label>
+                        <input type="text" id="ssEmail" maxlength="80" value="{{ _as.receipt_email or '' }}" placeholder="shop@example.com"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="ssThanks" class="block text-xs font-medium text-gray-700 mb-1">Thank-you line</label>
+                        <input type="text" id="ssThanks" maxlength="80" value="{{ _as.receipt_thank_you or '' }}" placeholder="Thank you for shopping with us!"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="ssFooter" class="block text-xs font-medium text-gray-700 mb-1">Closing note</label>
+                        <input type="text" id="ssFooter" maxlength="80" value="{{ _as.receipt_footer or '' }}" placeholder="Come again anytime"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    </div>
+
+                    <div class="pt-3 border-t border-gray-100">
+                        <div class="text-xs font-semibold text-amber-700 uppercase tracking-wider mb-2 flex items-center gap-2">
+                            <i class="fas fa-shield-alt"></i> Developer credit
+                            {% if not is_oxbee %}
+                            <span class="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-normal tracking-normal">🔒 Sys Admin only</span>
+                            {% endif %}
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="ssDev" class="block text-xs font-medium text-gray-700 mb-1">“Powered by” name</label>
+                            <input type="text" id="ssDev" maxlength="60" value="{{ _as.receipt_dev_name or '' }}"
+                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm {% if not is_oxbee %}ss-locked-input{% endif %}"
+                                   {% if not is_oxbee %}readonly aria-readonly="true" tabindex="-1"{% endif %}>
+                        </div>
+                        <div>
+                            <label for="ssDevC" class="block text-xs font-medium text-gray-700 mb-1">“Powered by” contact</label>
+                            <input type="text" id="ssDevC" maxlength="60" value="{{ _as.receipt_dev_contact or '' }}"
+                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm {% if not is_oxbee %}ss-locked-input{% endif %}"
+                                   {% if not is_oxbee %}readonly aria-readonly="true" tabindex="-1"{% endif %}>
+                        </div>
+                        {% if not is_oxbee %}
+                        <p class="text-[11px] text-amber-700 mt-2">
+                            🔒 These two fields are locked by the system administrator. Contact <b>oxbee</b> to change them.
+                        </p>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Preview</label>
+                    <div id="ssPreview" class="ss-receipt"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== SAVE ===== -->
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" id="ssSave"
+                    class="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-lg text-sm font-semibold">
+                <i class="fas fa-save mr-1"></i> Save shop settings
+            </button>
+            <button type="button" id="ssFill"
+                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2.5 rounded-lg text-sm">
+                ✨ Use AMESS defaults
+            </button>
+            <span id="ssMsg" class="text-sm"></span>
+        </div>
+    </div>
+    {% endif %}
+
 </div>
 
+<style>
+    .ss-receipt {
+        background: #FFFEFA; color: #231C0F; border: 1px dashed #CDB77E; border-radius: 6px;
+        padding: 16px 14px; font-family: "Courier New", Consolas, monospace; font-size: 12px; line-height: 1.5;
+        max-width: 320px; margin: 0 auto; box-shadow: 0 4px 14px rgba(60, 44, 10, 0.12);
+    }
+    .ss-receipt .c { text-align: center; }
+    .ss-receipt .b { font-weight: 700; }
+    .ss-receipt .row { display: flex; justify-content: space-between; gap: 8px; }
+    .ss-receipt hr { border: 0; border-top: 1px dashed #9A7B2F; margin: 8px 0; }
+    .ss-receipt .shop { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; }
+    .ss-receipt .small { font-size: 10px; color: #5C5138; }
+    body.dark-theme .ss-receipt { background: #FFFEFA !important; color: #231C0F !important; }
+    body.dark-theme .ss-receipt * { color: inherit !important; }
+    body.dark-theme .ss-receipt .small { color: #5C5138 !important; }
+
+    .ss-locked-input {
+        background: #F4EEDD !important;
+        color: #8A7D5E !important;
+        cursor: not-allowed !important;
+        border-color: #D9CDAA !important;
+        pointer-events: none;
+        user-select: none;
+    }
+    .ss-locked-input:focus {
+        outline: none !important;
+        box-shadow: none !important;
+        border-color: #D9CDAA !important;
+    }
+    body.dark-theme .ss-locked-input {
+        background: #2A2216 !important;
+        color: #8A7D5E !important;
+        border-color: #3A2E1D !important;
+    }
+</style>
+
 <script>
-    // ---- Server-side translation strings for JS ----
-    const T = {
-        save:      '{{ t("settings.save")|e }}',
-        saving:    '{{ t("settings.saving")|e }}',
-        save_ok:   '{{ t("settings.save_ok")|e }}',
-        save_fail: '{{ t("settings.save_fail")|e }}',
-    };
+    /* All server values read from #settingsPageData — no Jinja here. */
+    (function () {
+        var _pd = document.getElementById('settingsPageData');
+        if (!_pd) return;
+        var ds = _pd.dataset;
+
+        window.SETTINGS_T = {
+            save:      ds.tSave      || 'Save',
+            saving:    ds.tSaving    || 'Saving…',
+            save_ok:   ds.tSaveOk    || 'Saved ✓',
+            save_fail: ds.tSaveFail  || 'Save failed',
+        };
+        window.SETTINGS_IS_OXBEE         = ds.isOxbee === 'true';
+        window.SETTINGS_ORIG_DEV_NAME    = ds.origDevName    || '';
+        window.SETTINGS_ORIG_DEV_CONTACT = ds.origDevContact || '';
+        window.SETTINGS_MODE_MOBILE      = ds.tModeMobile    || 'Mobile';
+        window.SETTINGS_MODE_DESKTOP     = ds.tModeDesktop   || 'Desktop';
+        window.SETTINGS_ONLINE_YES       = ds.tOnlineYes     || 'Online';
+        window.SETTINGS_ONLINE_NO        = ds.tOnlineNo      || 'Offline';
+    })();
 
     document.addEventListener('DOMContentLoaded', function () {
 
-    // ===== FONT STACKS — must match the CSS in base.html =====
-    const FONT_STACKS = {
+    var T = window.SETTINGS_T;
+
+    var FONT_STACKS = {
         system:   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
         humanist: "Verdana, Tahoma, Geneva, sans-serif",
         serif:    "Georgia, 'Times New Roman', Times, serif",
         mono:     "'Courier New', Consolas, Monaco, 'Lucida Console', monospace",
         rounded:  "'Comic Sans MS', 'Trebuchet MS', 'Segoe UI', sans-serif",
     };
-    const FONT_SIZES = { small: 13, medium: 15, large: 17, xlarge: 19 };
+    var FONT_SIZES = { small: 13, medium: 15, large: 17, xlarge: 19 };
 
-    // ===== APPLY THEME =====
     function applyTheme(theme) {
         if (typeof window.applyAppTheme === 'function') {
             window.applyAppTheme(theme);
@@ -306,35 +514,32 @@
         }
     }
 
-    // ===== APPLY LIVE PREVIEW (font + size) =====
     function applyPreviewFont() {
-        const family = document.getElementById('fontFamily').value || 'system';
-        const size   = document.getElementById('fontSize').value   || 'medium';
-        const preview = document.getElementById('livePreview');
+        var family = document.getElementById('fontFamily').value || 'system';
+        var size   = document.getElementById('fontSize').value   || 'medium';
+        var preview = document.getElementById('livePreview');
         if (!preview) return;
         preview.style.fontFamily = FONT_STACKS[family] || FONT_STACKS.system;
         preview.style.fontSize   = (FONT_SIZES[size] || 15) + 'px';
     }
 
-    // ===== LOAD SETTINGS =====
     async function loadSettings() {
         try {
-            const res = await fetch('/api/settings');
+            var res = await fetch('/api/settings');
             if (!res.ok) throw new Error('Failed to load settings');
-            const data = await res.json();
+            var data = await res.json();
             if (!data.success) return;
-            const s = data.settings;
+            var s = data.settings;
 
-            // Theme buttons
-            const lightBtn = document.getElementById('themeLight');
-            const darkBtn  = document.getElementById('themeDark');
-            const isDark   = s.theme === 'dark';
+            var lightBtn = document.getElementById('themeLight');
+            var darkBtn  = document.getElementById('themeDark');
+            var isDark   = s.theme === 'dark';
             lightBtn.classList.toggle('border-amber-500', !isDark);
             lightBtn.classList.toggle('bg-amber-50',     !isDark);
             darkBtn.classList.toggle('border-amber-500', isDark);
             darkBtn.classList.toggle('bg-amber-50',      isDark);
 
-            const _el = (id) => document.getElementById(id);
+            var _el = function (id) { return document.getElementById(id); };
             if (_el('fontSize'))   _el('fontSize').value   = s.font_size   || 'medium';
             if (_el('fontFamily')) _el('fontFamily').value = s.font_family || 'system';
             if (_el('currencySymbol'))    _el('currencySymbol').value    = s.currency_symbol || '₵';
@@ -344,84 +549,80 @@
             if (_el('lowStockThreshold')) _el('lowStockThreshold').value =
                 (s.low_stock_threshold != null ? s.low_stock_threshold : 10);
 
-            // Session info displays
-            const _ct = document.getElementById('currentThemeDisplay');
+            var _ct = document.getElementById('currentThemeDisplay');
             if (_ct) _ct.textContent = isDark ? 'Dark' : 'Light';
-            const _cd = document.getElementById('currentThresholdDisplay');
+            var _cd = document.getElementById('currentThresholdDisplay');
             if (_cd) _cd.textContent = (s.low_stock_threshold != null ? s.low_stock_threshold : 10);
 
             updateCurrencyPreview();
             updateThresholdPreview();
             applyPreviewFont();
             applyTheme(s.theme || 'light');
+            if (window.shopSetPreview) window.shopSetPreview();
         } catch (err) {
             console.error('Error loading settings:', err);
         }
     }
 
-    // ===== THEME SELECTION =====
-    document.querySelectorAll('.theme-option').forEach(btn => {
+    document.querySelectorAll('.theme-option').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            document.querySelectorAll('.theme-option').forEach(b => {
+            document.querySelectorAll('.theme-option').forEach(function (b) {
                 b.classList.remove('border-amber-500', 'bg-amber-50');
             });
             this.classList.add('border-amber-500', 'bg-amber-50');
-            const theme = this.dataset.theme || 'light';
-            document.getElementById('currentThemeDisplay').textContent =
-                theme === 'dark' ? 'Dark' : 'Light';
+            var theme = this.dataset.theme || 'light';
+            var _ctd = document.getElementById('currentThemeDisplay');
+            if (_ctd) _ctd.textContent = theme === 'dark' ? 'Dark' : 'Light';
             applyTheme(theme);
         });
     });
 
-    // ===== CURRENCY PREVIEW =====
     function updateCurrencyPreview() {
-        const el = document.getElementById('currencySymbol');
-        const pv = document.getElementById('previewCurrency');
+        var el = document.getElementById('currencySymbol');
+        var pv = document.getElementById('previewCurrency');
         if (!el || !pv) return;
         pv.textContent = el.value + '1,234.56';
+        if (window.shopSetPreview) window.shopSetPreview();
     }
-    const _csEl = document.getElementById('currencySymbol');
+    var _csEl = document.getElementById('currencySymbol');
     if (_csEl) _csEl.addEventListener('change', updateCurrencyPreview);
 
-    // ===== THRESHOLD PREVIEW + PRESETS =====
     function updateThresholdPreview() {
-        const el = document.getElementById('lowStockThreshold');
+        var el = document.getElementById('lowStockThreshold');
         if (!el) return;
-        const v = parseInt(el.value, 10);
-        const _pv = document.getElementById('previewThreshold');
-        const _cd = document.getElementById('currentThresholdDisplay');
+        var v = parseInt(el.value, 10);
+        var _pv = document.getElementById('previewThreshold');
+        var _cd = document.getElementById('currentThresholdDisplay');
         if (_pv) _pv.textContent = isNaN(v) ? '10' : v;
         if (_cd) _cd.textContent = isNaN(v) ? '10' : v;
     }
-    const _thrEl = document.getElementById('lowStockThreshold');
+    var _thrEl = document.getElementById('lowStockThreshold');
     if (_thrEl) _thrEl.addEventListener('input', updateThresholdPreview);
-    document.querySelectorAll('.preset-threshold').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-value');
+    document.querySelectorAll('.preset-threshold').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var v = btn.getAttribute('data-value');
             document.getElementById('lowStockThreshold').value = v;
             updateThresholdPreview();
         });
     });
 
-    // ===== FONT PREVIEW (live) =====
     document.getElementById('fontSize').addEventListener('change',   applyPreviewFont);
     document.getElementById('fontFamily').addEventListener('change', applyPreviewFont);
 
-    // ===== SAVE =====
     document.getElementById('saveSettingsBtn').addEventListener('click', async function () {
-        const btn    = this;
-        const status = document.getElementById('saveStatus');
+        var btn    = this;
+        var status = document.getElementById('saveStatus');
 
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> ' + T.saving;
         status.classList.remove('hidden', 'text-green-500', 'text-red-500');
 
-        const settings = {
-            theme:       document.querySelector('.theme-option.border-amber-500')?.dataset.theme || 'light',
+        var settings = {
+            theme:       (document.querySelector('.theme-option.border-amber-500') || {}).dataset?.theme || 'light',
             font_size:   document.getElementById('fontSize').value,
             font_family: document.getElementById('fontFamily').value,
         };
-        const _cs = document.getElementById('currencySymbol');
+        var _cs = document.getElementById('currencySymbol');
         if (_cs) {
             settings.currency_symbol     = _cs.value;
             settings.currency_code       = document.getElementById('currencyCode').value;
@@ -431,27 +632,24 @@
         }
 
         try {
-            const res = await fetch('/api/settings', {
+            var res = await fetch('/api/settings', {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify(settings),
             });
-            const data = await res.json();
+            var data = await res.json();
 
             if (data.success) {
                 status.textContent = T.save_ok;
                 status.className = 'text-sm text-green-500';
                 applyTheme(settings.theme);
 
-                // Mirror to localStorage so the offline shell can pick up
-                // theme / font / language / threshold on its next open
-                // without needing a login round-trip.
                 try {
                     localStorage.setItem('ox_app_settings', JSON.stringify(settings));
                     localStorage.setItem('ox_app_lang', settings.language);
                 } catch (e) {}
 
-                setTimeout(() => window.location.reload(), 1000);
+                setTimeout(function () { window.location.reload(); }, 1000);
             } else {
                 status.textContent = '❌ ' + (data.error || T.save_fail);
                 status.className = 'text-sm text-red-500';
@@ -466,19 +664,19 @@
     });
 
     (function fillAppInfo() {
-        const modeEl   = document.getElementById('appModeDisplay');
-        const onlineEl = document.getElementById('appOnlineDisplay');
+        var modeEl   = document.getElementById('appModeDisplay');
+        var onlineEl = document.getElementById('appOnlineDisplay');
         if (modeEl) {
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+            var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
             modeEl.textContent = isMobile
-                ? '{{ t("settings.mode_mobile") }}'
-                : '{{ t("settings.mode_desktop") }}';
+                ? window.SETTINGS_MODE_MOBILE
+                : window.SETTINGS_MODE_DESKTOP;
         }
-        const renderOnline = () => {
+        var renderOnline = function () {
             if (!onlineEl) return;
             onlineEl.innerHTML = navigator.onLine
-                ? '{{ t("settings.online_yes") }}'
-                : '{{ t("settings.online_no") }}';
+                ? window.SETTINGS_ONLINE_YES
+                : window.SETTINGS_ONLINE_NO;
         };
         renderOnline();
         window.addEventListener('online',  renderOnline);
@@ -489,251 +687,131 @@
 });
 </script>
 
-<!-- ============ APP SETTINGS (shop-wide) ============ -->
-<script id="appSettingsBridge" data-role="{{ current_user.role if current_user else 'user' }}" data-username="{{ current_user.username if current_user else '' }}" data-is-oxbee="{{ 'true' if current_user and current_user.username.lower() == 'oxbee' else 'false' }}">
-(function() {
+{% if is_admin %}
+<!-- ============ SHOP SETTINGS (categories + receipt) ============ -->
+<script>
+(function () {
     'use strict';
-    var API = '/api/app_settings';
+    var $ = function (id) { return document.getElementById(id); };
+    if (!$('shopSettings')) return;
 
-    function _el(tag, attrs, children) {
-        var e = document.createElement(tag);
-        if (attrs) for (var k in attrs) {
-            if (k === 'class') e.className = attrs[k];
-            else if (k === 'html') e.innerHTML = attrs[k];
-            else e.setAttribute(k, attrs[k]);
-        }
-        if (children) children.forEach(function(c) { if (c) e.appendChild(c); });
-        return e;
-    }
+    var IS_OXBEE          = window.SETTINGS_IS_OXBEE === true;
+    var ORIG_DEV_NAME     = window.SETTINGS_ORIG_DEV_NAME    || '';
+    var ORIG_DEV_CONTACT  = window.SETTINGS_ORIG_DEV_CONTACT || '';
 
-    function _field(id, labelText, type, placeholder) {
-        return '<div>' +
-            '<label class="block text-xs font-medium text-gray-700 mb-1">' + labelText + '</label>' +
-            '<input type="' + (type||'text') + '" id="' + id + '" placeholder="' + (placeholder||'') +
-            '" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">' +
-            '</div>';
-    }
-
-    function _role() {
-        var s = document.getElementById('appSettingsBridge');
-        if (!s) return { admin: false, oxbee: false, username: '' };
-        var role = (s.getAttribute('data-role') || '').toLowerCase();
-        var username = (s.getAttribute('data-username') || '').toLowerCase();
-        var isOxbee = (s.getAttribute('data-is-oxbee') === 'true') || username === 'oxbee';
-        var isAdmin = role === 'admin' || isOxbee;
-        return { admin: isAdmin, oxbee: isOxbee, username: username };
-    }
-
-    function _buildSections() {
-        var R = _role();
-        // ── Section: CATEGORY LABELS ──
-        var cat = document.createElement('div');
-        cat.className = 'bg-white rounded-2xl shadow-sm p-5 border border-gray-100 mb-6';
-        cat.id = 'secAppCategory';
-        cat.innerHTML =
-            '<div class="flex items-center gap-2 mb-3">' +
-                '<i class="fas fa-tags text-emerald-500"></i>' +
-                '<h2 class="text-lg font-bold text-gray-800">Category &amp; Pages</h2>' +
-            '</div>' +
-            '<p class="text-xs text-gray-500 mb-4">Rename the accessory and screen labels used across the app, and choose whether Screen pages appear in the sidebar.</p>' +
-            '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
-                _field('appAccessoryLabel', 'Accessory label', 'text', 'Accessories') +
-                _field('appScreenLabel',    'Screen label',    'text', 'Screens') +
-            '</div>' +
-            '<label class="mt-3 flex items-center gap-2 cursor-pointer">' +
-                '<input type="checkbox" id="appShowScreenPages" class="h-4 w-4 rounded">' +
-                '<span class="text-sm text-gray-700">Show Screen pages in the sidebar</span>' +
-            '</label>' +
-            '<div class="mt-4 flex justify-end">' +
-                '<button type="button" id="saveAppCategoryBtn" class="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">' +
-                    '<i class="fas fa-save mr-1"></i> Save Category Settings' +
-                '</button>' +
-            '</div>';
-
-        // ── Section: RECEIPT ──
-        var rc = document.createElement('div');
-        rc.className = 'bg-white rounded-2xl shadow-sm p-5 border border-gray-100 mb-6';
-        rc.id = 'secAppReceipt';
-        rc.innerHTML =
-            '<div class="flex items-center gap-2 mb-3">' +
-                '<i class="fas fa-receipt text-blue-500"></i>' +
-                '<h2 class="text-lg font-bold text-gray-800">Receipt Content</h2>' +
-            '</div>' +
-            '<p class="text-xs text-gray-500 mb-4">Customise what prints on every sales receipt. Leave a field blank to use the default.</p>' +
-            '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
-                _field('appReceiptShopName',   'Shop name',          'text', 'TOMFRIMP MOBICOM SOLUTIONS') +
-                _field('appReceiptComplement', 'Tagline / complement','text', 'HOME OF COMPUTER, PHONES, AND ACCESSORIES') +
-                _field('appReceiptPhone',      'Phone',              'text', '0246418380') +
-                _field('appReceiptEmail',      'Email',              'text', 'shop@example.com') +
-                _field('appReceiptThankYou',   'Thank-you line',     'text', 'Thank you for shopping with us!') +
-                _field('appReceiptFooter',     'Footer note',        'text', 'Come again anytime') +
-            '</div>' +
-            '<div class="mt-4 flex justify-end">' +
-                '<button type="button" id="saveAppReceiptBtn" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">' +
-                    '<i class="fas fa-save mr-1"></i> Save Receipt Settings' +
-                '</button>' +
-            '</div>';
-
-        return { cat: cat, receipt: rc };
-    }
-
-    function _getStatusEl() {
-        var s = document.getElementById('appSettingsStatus');
-        if (s) return s;
-        s = document.createElement('div');
-        s.id = 'appSettingsStatus';
-        s.className = 'hidden mb-4 p-3 rounded-lg text-sm';
-        // Target the scrollable container safely
-        var container = document.querySelector('.main-content .space-y-6') || document.querySelector('.main-content');
-        if (container) {
-            container.insertBefore(s, container.firstChild);
-        } else {
-            document.body.insertBefore(s, document.body.firstChild);
-        }
-        return s;
-    }
-
-    function _flash(msg, kind) {
-        var s = _getStatusEl();
-        s.className = 'mb-4 p-3 rounded-lg text-sm ' + (kind === 'error'
-            ? 'bg-red-50 text-red-700 border border-red-200'
-            : 'bg-emerald-50 text-emerald-700 border border-emerald-200');
-        s.textContent = msg;
-        setTimeout(function() {
-            s.className = 'hidden mb-4 p-3 rounded-lg text-sm';
-        }, 3500);
-    }
-
-    function _insertSections() {
-        var R = _role();
-        if (!R.admin) {
-            console.log('[appSettings] non-admin — skipping admin sections');
-            return;
-        }
-        if (document.getElementById('secAppCategory')) return;
-
-        // 1. Target the main scrollable container
-        var container = document.querySelector('.main-content .space-y-6') || document.querySelector('.main-content');
-        if (!container) {
-            console.warn('[appSettings] Could not find scrollable container');
-            return;
-        }
-
-        var blocks = _buildSections();
-        var anchors = container.querySelectorAll('h2, h3');
-        var sessionHeader = null;
-        
-        anchors.forEach(function(h) {
-            if (!sessionHeader && /session/i.test(h.textContent || '')) sessionHeader = h;
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
         });
+    }
+    function v(id) { var e = $(id); return e ? e.value.trim() : ''; }
+    function say(text, bad) {
+        var m = $('ssMsg'); if (!m) return;
+        m.textContent = text || '';
+        m.style.color = bad ? '#D64545' : '#059669';
+    }
 
-        var insertBefore = null;
-        if (sessionHeader) {
-            // Find the closest structural parent block within the container
-            insertBefore = sessionHeader.closest('.mb-2') || sessionHeader.closest('.bg-white') || sessionHeader.parentNode;
-            // Ensure the parent is still the container, not body
-            if (insertBefore && insertBefore.parentNode !== container) {
-                insertBefore = sessionHeader.parentNode;
-            }
-        }
+    function preview() {
+        var box = $('ssPreview'); if (!box) return;
+        var cur = (window.APP_SETTINGS && window.APP_SETTINGS.currencySymbol) || '₵';
+        var c1 = v('ssCat1') || 'Category 1';
+        var c2 = v('ssCat2') || 'Category 2';
+        var now = new Date();
+        var d = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' +
+                String(now.getDate()).padStart(2, '0') + ' ' +
+                String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
 
-        // 2. Insert strictly into the container, NEVER document.body
-        if (insertBefore && container.contains(insertBefore)) {
-            container.insertBefore(blocks.receipt, insertBefore);
-            container.insertBefore(blocks.cat, insertBefore);
+        box.innerHTML =
+            '<div class="c shop">' + esc(v('ssShop') || 'SHOP NAME') + '</div>' +
+            '<div class="c small">' + esc(v('ssComp')) + '</div>' +
+            (v('ssPhone') ? '<div class="c small">Tel: ' + esc(v('ssPhone')) + '</div>' : '') +
+            (v('ssEmail') ? '<div class="c small">' + esc(v('ssEmail')) + '</div>' : '') +
+            '<hr>' +
+            '<div class="small">Receipt No: 20260101120000</div>' +
+            '<div class="small">Date: ' + d + '</div>' +
+            '<hr>' +
+            '<div class="row b"><span>Item / Batch</span><span>Total</span></div>' +
+            '<div class="b">Sample item (' + esc(c1) + ')</div>' +
+            '<div class="row small"><span>&nbsp;Batch 12 | 1 x ' + cur + '350.00</span><span>' + cur + '350.00</span></div>' +
+            '<div class="b">Sample item (' + esc(c2) + ')</div>' +
+            '<div class="row small"><span>&nbsp;Batch 15 | 2 x ' + cur + '45.00</span><span>' + cur + '90.00</span></div>' +
+            '<hr>' +
+            '<div class="row b" style="font-size:14px;"><span>TOTAL</span><span>' + cur + '440.00</span></div>' +
+            '<hr>' +
+            '<div class="small b">PAYMENT METHOD:</div><div class="small">CASH</div>' +
+            '<hr>' +
+            '<div class="c small">' + d + '</div>' +
+            '<div class="c"><i>' + esc(v('ssThanks')) + '</i></div>' +
+            '<div class="c small">' + esc(v('ssFooter')) + '</div>' +
+            '<hr>' +
+            '<div class="c small">Powered by</div>' +
+            '<div class="c b small">' + esc(v('ssDev')) + '</div>' +
+            '<div class="c small">' + esc(v('ssDevC')) + '</div>';
+    }
+    window.shopSetPreview = preview;
+
+    $('ssFill').addEventListener('click', function () {
+        $('ssCat1').value   = 'Hair & Wigs';
+        $('ssCat2').value   = 'Body Lotions & Sprays';
+        $('ssShop').value   = 'AMESS COSMETICS';
+        $('ssComp').value   = 'HAIR, WIGS, BODY LOTIONS & SPRAYS';
+        $('ssThanks').value = 'Thank you for shopping with us!';
+        $('ssFooter').value = 'Come again anytime ❤️';
+        preview();
+    });
+
+    $('ssSave').addEventListener('click', function () {
+        var c1 = v('ssCat1'), c2 = v('ssCat2');
+        if (!c1 || !c2) { say('Please enter a name for both categories.', true); return; }
+        if (c1.toLowerCase() === c2.toLowerCase()) { say('The two category names must be different.', true); return; }
+        if (!v('ssShop')) { say('Shop name cannot be empty.', true); return; }
+
+        var payload = {
+            accessory_label:     c1,
+            screen_label:        c2,
+            show_screen_pages:   $('ssShow2').checked ? 1 : 0,
+            receipt_shop_name:   v('ssShop'),
+            receipt_complement:  v('ssComp'),
+            receipt_phone:       v('ssPhone'),
+            receipt_email:       v('ssEmail'),
+            receipt_thank_you:   v('ssThanks'),
+            receipt_footer:      v('ssFooter'),
+        };
+
+        if (IS_OXBEE) {
+            payload.receipt_dev_name    = v('ssDev');
+            payload.receipt_dev_contact = v('ssDevC');
         } else {
-            // Fallback: append to the very bottom of the settings container
-            container.appendChild(blocks.cat);
-            container.appendChild(blocks.receipt);
+            payload.receipt_dev_name    = ORIG_DEV_NAME;
+            payload.receipt_dev_contact = ORIG_DEV_CONTACT;
         }
-        _wire();
-    }
 
-    function _fill(data) {
-        if (!data) return;
-        function v(id, val) { var e = document.getElementById(id); if (e) e.value = val || ''; }
-        function c(id, val) { var e = document.getElementById(id); if (e) e.checked = !!val; }
-        v('appAccessoryLabel', data.accessory_label);
-        v('appScreenLabel', data.screen_label);
-        c('appShowScreenPages', data.show_screen_pages);
-        v('appReceiptShopName', data.receipt_shop_name);
-        v('appReceiptComplement', data.receipt_complement);
-        v('appReceiptPhone', data.receipt_phone);
-        v('appReceiptEmail', data.receipt_email);
-        v('appReceiptThankYou', data.receipt_thank_you);
-        v('appReceiptFooter', data.receipt_footer);
-    }
+        var btn = $('ssSave');
+        btn.disabled = true; say('Saving…');
 
-    function _collectCategory() {
-        return {
-            accessory_label: document.getElementById('appAccessoryLabel').value.trim() || 'Accessories',
-            screen_label:    document.getElementById('appScreenLabel').value.trim()    || 'Screens',
-            show_screen_pages: document.getElementById('appShowScreenPages').checked ? 1 : 0,
-        };
-    }
-    function _collectReceipt() {
-        var R = _role();
-        var out = {
-            receipt_shop_name:   document.getElementById('appReceiptShopName').value.trim(),
-            receipt_complement:  document.getElementById('appReceiptComplement').value.trim(),
-            receipt_phone:       document.getElementById('appReceiptPhone').value.trim(),
-            receipt_email:       document.getElementById('appReceiptEmail').value.trim(),
-            receipt_thank_you:   document.getElementById('appReceiptThankYou').value.trim(),
-            receipt_footer:      document.getElementById('appReceiptFooter').value.trim(),
-        };
-        
-        return out;
-    }
-
-    function _save(payload, btn) {
-        btn.disabled = true;
-        var original = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Saving…';
-        fetch(API, {
+        fetch('/api/app_settings', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify(payload),
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         })
-        .then(function(r) { return r.json(); })
-        .then(function(j) {
-            if (j && j.success) {
-                _flash('Saved. Reload the page to see the new labels everywhere.', 'ok');
-                if (payload.show_screen_pages !== undefined) {
-                    setTimeout(function() { window.location.reload(); }, 800);
-                }
-            } else {
-                _flash('Save failed: ' + ((j && j.error) || 'unknown error'), 'error');
-            }
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+            if (!res.ok || !res.j.success) throw new Error((res.j && res.j.error) || 'Save failed');
+            say('Saved ✓ — reloading…');
+            try { Notifications.success('Shop settings saved', 'Category names and receipt details updated.'); } catch (e) {}
+            setTimeout(function () { window.location.reload(); }, 700);
         })
-        .catch(function(e) { _flash('Network error: ' + e.message, 'error'); })
-        .finally(function() {
+        .catch(function (err) {
             btn.disabled = false;
-            btn.innerHTML = original;
+            say(err.message || 'Could not save. Check your connection.', true);
         });
-    }
+    });
 
-    function _wire() {
-        var b1 = document.getElementById('saveAppCategoryBtn');
-        var b2 = document.getElementById('saveAppReceiptBtn');
-        if (b1 && !b1._wired) { b1._wired = true; b1.addEventListener('click', function(){ _save(_collectCategory(), b1); }); }
-        if (b2 && !b2._wired) { b2._wired = true; b2.addEventListener('click', function(){ _save(_collectReceipt(), b2); }); }
-    }
-
-    function _load() {
-        fetch(API, { credentials: 'include' })
-            .then(function(r) { return r.json(); })
-            .then(function(j) { if (j && j.success) _fill(j.settings); })
-            .catch(function(e) { console.warn('[appSettings] load failed:', e); });
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function() { _load(); });
-    } else {
-        _load();
-    }
-    // Try again shortly in case another script also mutates the DOM
-    setTimeout(_insertSections, 500);
+    ['ssCat1','ssCat2','ssShop','ssComp','ssPhone','ssEmail','ssThanks','ssFooter','ssDev','ssDevC']
+        .forEach(function (id) { var e = $(id); if (e) e.addEventListener('input', preview); });
+    preview();
 })();
 </script>
+{% endif %}
 {% endblock %}

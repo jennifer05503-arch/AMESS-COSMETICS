@@ -1,72 +1,415 @@
- {% extends 'base.html' %}
+{% extends 'base.html' %}
 
 {% block content %}
 {% set CURRENCY = settings.currency_symbol if settings else '₵' %}
-<!-- Offline banner -->
-<div id="offlineBanner" class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded hidden">
-    {{ t("analytics.offline_banner") }}
-</div>
+<style>
+/* ============================================================
+   AMESS COSMETICS — Analytics (scoped under .an)
+   Uses the theme variables from base.html / style.css.
+   ============================================================ */
+.an { max-width: 1400px; margin: 0 auto; }
+.an .hidden { display: none !important; }
 
-<!-- Header & Period Filter -->
-<div class="flex justify-between items-center mb-6">
-    <h1 class="text-3xl font-bold text-indigo-600">{{ t("analytics.title") }}</h1>
-    <div class="flex gap-2 flex-wrap">
-        <button data-period="daily" class="period-btn bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg">{{ t("analytics.period_today") }}</button>
-        <button data-period="weekly" class="period-btn bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg">{{ t("analytics.period_week") }}</button>
-        <button data-period="monthly" class="period-btn bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg">{{ t("analytics.period_month") }}</button>
-        <button data-period="yearly" class="period-btn bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg">{{ t("analytics.period_year") }}</button>
-        <button data-period="all" class="period-btn bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-lg">{{ t("analytics.period_all") }}</button>
+/* ---------- Offline banner ---------- */
+.an-offline {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.86rem;
+    border: 1px solid #E8B4B4;
+    border-left: 4px solid var(--danger, #D64545);
+    background: #FBE0E0;
+    color: #8F2A2A;
+    font-weight: 500;
+}
+body.dark-theme .an-offline {
+    background: #4A1B1B;
+    border-color: #7A2A2A;
+    color: #F2A5A5;
+}
+
+/* ---------- Header ---------- */
+.an-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.an-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-deep);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+body.dark-theme .an-eyebrow { color: var(--gold-light); }
+.an-title {
+    font-family: var(--font-display) !important;
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-primary);
+}
+.an-rule {
+    height: 2px;
+    width: 64px;
+    background: var(--gold-gradient);
+    border-radius: 2px;
+    margin-top: 8px;
+}
+
+/* ---------- Period buttons (gold theme) ---------- */
+.an-period-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.an-period-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    transition: filter 0.15s, box-shadow 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+    line-height: 1.2;
+}
+.an-period-btn:hover {
+    background: var(--gold-soft);
+    color: var(--text-primary);
+}
+.an-period-btn:active { transform: scale(0.97); }
+.an-period-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.an-period-btn.is-on {
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+    border-color: transparent;
+    box-shadow: 0 4px 12px rgba(200,162,74,0.35);
+}
+.an-period-btn.is-on:hover { filter: brightness(1.06); }
+
+/* ---------- Panels ---------- */
+.an-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    padding: 14px 16px;
+    margin-bottom: 16px;
+}
+.an-panel__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.an-panel__title h2 {
+    font-size: 1.02rem;
+    margin: 0;
+    color: var(--text-primary);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+/* ---------- Date range card ---------- */
+.an-dategrid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+.an-field { min-width: 140px; }
+.an-label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+body.dark-theme .an-label { color: var(--gold-light); }
+
+.an input[type=date] {
+    width: 100%;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.an input[type=date]:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(200,162,74,0.18);
+}
+body.dark-theme .an input[type=date]:focus {
+    box-shadow: 0 0 0 3px rgba(230,200,120,0.22);
+}
+.an input[type=date]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    filter: invert(0.4) sepia(0.6) saturate(3) hue-rotate(5deg);
+}
+body.dark-theme .an input[type=date]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8) sepia(0.7) saturate(3) hue-rotate(5deg);
+}
+
+.an-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    background: var(--gold-gradient);
+    color: var(--text-on-gold);
+    letter-spacing: 0.02em;
+    transition: filter 0.15s, box-shadow 0.15s, transform 0.1s;
+    line-height: 1.2;
+}
+.an-btn:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 6px 16px rgba(200,162,74,0.4);
+}
+.an-btn:active { transform: scale(0.97); }
+.an-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------- Summary cards ---------- */
+.an-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.an-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 3px solid var(--gold);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px var(--shadow-color);
+    min-width: 0;
+}
+.an-card--ok   { border-top-color: var(--success, #3E9B6A); }
+.an-card--info { border-top-color: #2B5C99; }
+.an-card--warn { border-top-color: var(--danger, #D64545); }
+body.dark-theme .an-card--info { border-top-color: #9CC0F0; }
+
+.an-card__label {
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-light);
+    font-weight: 600;
+    margin: 0 0 4px;
+}
+.an-card__value {
+    font-family: var(--font-display);
+    font-size: 1.55rem;
+    font-weight: 700;
+    margin: 0;
+    line-height: 1.15;
+    word-break: break-word;
+    color: var(--text-primary);
+}
+.an-card--ok .an-card__value   { color: var(--success, #3E9B6A); }
+.an-card--info .an-card__value { color: #2B5C99; }
+body.dark-theme .an-card--info .an-card__value { color: #9CC0F0; }
+.an-card--warn .an-card__value { color: var(--danger, #D64545); }
+
+/* ---------- Trend chart ---------- */
+.an-chart {
+    position: relative;
+    width: 100%;
+    min-height: 300px;
+}
+.an-chart canvas { width: 100% !important; }
+.an-chart__msg {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.84rem;
+    padding: 24px 12px;
+    line-height: 1.5;
+}
+
+/* ---------- Top products ---------- */
+.an-top {
+    max-height: 22rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 4px;
+}
+.an-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--gold);
+    border-radius: 10px;
+    background: var(--bg-card);
+    font-size: 0.84rem;
+    transition: background 0.15s;
+}
+.an-top-row:hover { background: var(--gold-soft); }
+.an-top-name {
+    min-width: 0;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+}
+.an-top-name strong {
+    color: var(--text-primary);
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+.an-top-meta {
+    color: var(--text-light);
+    font-size: 0.72rem;
+}
+.an-top-qty {
+    color: var(--gold-deep);
+    font-weight: 700;
+    white-space: nowrap;
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+}
+body.dark-theme .an-top-qty { color: var(--gold-light); }
+
+.an-empty {
+    text-align: center;
+    color: var(--text-light);
+    font-size: 0.86rem;
+    padding: 24px 12px;
+    line-height: 1.6;
+}
+.an-offline-note {
+    font-size: 0.72rem;
+    color: var(--warning, #C98A12);
+    text-align: center;
+    margin-top: 8px;
+    letter-spacing: 0.02em;
+}
+
+/* ---------- Scrollbar ---------- */
+.an-top::-webkit-scrollbar { width: 7px; }
+.an-top::-webkit-scrollbar-track { background: var(--hover-bg); border-radius: 10px; }
+.an-top::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+body.dark-theme .an-top::-webkit-scrollbar-thumb { background: #4A4232; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+    .an-title { font-size: 1.6rem; }
+    .an-panel { padding: 12px; }
+    .an-card__value { font-size: 1.25rem; }
+    .an-period-btn { font-size: 0.76rem; padding: 7px 11px; }
+}
+</style>
+
+<div class="an">
+
+    <!-- Offline banner -->
+    <div id="offlineBanner" class="an-offline hidden">
+        {{ t("analytics.offline_banner") }}
     </div>
-</div>
 
-<!-- Date Range Picker -->
-<div class="bg-white rounded-xl shadow-md p-4 mb-6">
-    <div class="flex flex-wrap items-end gap-4">
+    <!-- Header + period buttons -->
+    <header class="an-head">
         <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("analytics.from_date") }}</label>
-            <input type="date" id="startDate" class="border rounded-lg px-3 py-2">
+            <div class="an-eyebrow">AMESS COSMETICS</div>
+            <h1 class="an-title">{{ t("analytics.title") }}</h1>
+            <div class="an-rule"></div>
         </div>
-        <div>
-            <label class="block text-sm font-medium text-gray-700">{{ t("analytics.to_date") }}</label>
-            <input type="date" id="endDate" class="border rounded-lg px-3 py-2">
+        <div class="an-period-row" role="tablist" aria-label="Period">
+            <button data-period="daily"   class="an-period-btn is-on" role="tab" aria-selected="true">{{ t("analytics.period_today") }}</button>
+            <button data-period="weekly"  class="an-period-btn" role="tab" aria-selected="false">{{ t("analytics.period_week") }}</button>
+            <button data-period="monthly" class="an-period-btn" role="tab" aria-selected="false">{{ t("analytics.period_month") }}</button>
+            <button data-period="yearly"  class="an-period-btn" role="tab" aria-selected="false">{{ t("analytics.period_year") }}</button>
+            <button data-period="all"     class="an-period-btn" role="tab" aria-selected="false">{{ t("analytics.period_all") }}</button>
         </div>
-        <button id="applyCustomRange" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg">{{ t("analytics.apply_range") }}</button>
-    </div>
-</div>
+    </header>
 
-<!-- Summary Cards -->
-<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-    <div class="bg-white rounded-xl shadow-md p-4">
-        <p class="text-gray-500 text-sm">{{ t("analytics.items_sold") }}</p>
-        <p id="itemsSold" class="text-2xl font-bold text-indigo-600">0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-4">
-        <p class="text-gray-500 text-sm">{{ t("analytics.revenue") }}</p>
-        <p id="revenue" class="text-2xl font-bold text-green-600">{{ CURRENCY }}0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-4">
-        <p class="text-gray-500 text-sm">{{ t("analytics.profit") }}</p>
-        <p id="profit" class="text-2xl font-bold text-blue-600">{{ CURRENCY }}0</p>
-    </div>
-    <div class="bg-white rounded-xl shadow-md p-4">
-        <p class="text-gray-500 text-sm">{{ t("analytics.discount") }}</p>
-        <p id="discount" class="text-2xl font-bold text-red-600">{{ CURRENCY }}0</p>
-    </div>
-</div>
+    <!-- Date range picker -->
+    <section class="an-panel">
+        <div class="an-dategrid">
+            <div class="an-field">
+                <label class="an-label" for="startDate">{{ t("analytics.from_date") }}</label>
+                <input type="date" id="startDate">
+            </div>
+            <div class="an-field">
+                <label class="an-label" for="endDate">{{ t("analytics.to_date") }}</label>
+                <input type="date" id="endDate">
+            </div>
+            <button id="applyCustomRange" class="an-btn">{{ t("analytics.apply_range") }}</button>
+        </div>
+    </section>
 
-<!-- Trend Chart -->
-<div class="bg-white rounded-xl shadow-md p-4 mb-8">
-    <h2 class="text-xl font-semibold mb-4">{{ t("analytics.trend_title") }}</h2>
-    <canvas id="trendChart" height="100"></canvas>
-    <div id="trendOfflineMsg" class="text-gray-500 text-center mt-2 hidden">Trend data unavailable offline</div>
-</div>
-
-<!-- Top Products -->
-<div class="bg-white rounded-xl shadow-md p-4">
-    <h2 class="text-xl font-semibold mb-4">{{ t("analytics.top_products") }}</h2>
-    <div id="topProductsList" class="space-y-2 max-h-80 overflow-y-auto">
-        <!-- dynamic list -->
+    <!-- Summary cards -->
+    <div class="an-cards">
+        <div class="an-card">
+            <p class="an-card__label">{{ t("analytics.items_sold") }}</p>
+            <p id="itemsSold" class="an-card__value">0</p>
+        </div>
+        <div class="an-card an-card--ok">
+            <p class="an-card__label">{{ t("analytics.revenue") }}</p>
+            <p id="revenue" class="an-card__value">{{ CURRENCY }}0</p>
+        </div>
+        <div class="an-card an-card--info">
+            <p class="an-card__label">{{ t("analytics.profit") }}</p>
+            <p id="profit" class="an-card__value">{{ CURRENCY }}0</p>
+        </div>
+        <div class="an-card an-card--warn">
+            <p class="an-card__label">{{ t("analytics.discount") }}</p>
+            <p id="discount" class="an-card__value">{{ CURRENCY }}0</p>
+        </div>
     </div>
+
+    <!-- Trend chart -->
+    <section class="an-panel">
+        <div class="an-panel__title">
+            <h2>{{ t("analytics.trend_title") }}</h2>
+        </div>
+        <div class="an-chart">
+            <canvas id="trendChart" height="100"></canvas>
+        </div>
+        <div id="trendOfflineMsg" class="an-chart__msg hidden">Trend data unavailable offline</div>
+    </section>
+
+    <!-- Top products -->
+    <section class="an-panel">
+        <div class="an-panel__title">
+            <h2>{{ t("analytics.top_products") }}</h2>
+        </div>
+        <div id="topProductsList" class="an-top">
+            <!-- dynamic list -->
+        </div>
+    </section>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -77,14 +420,31 @@
         // ---------- Offline banner ----------
         function updateOfflineBanner() {
             const banner = document.getElementById('offlineBanner');
-            if (!navigator.onLine) {
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
-            }
+            if (!banner) return;
+            if (!navigator.onLine) banner.classList.remove('hidden');
+            else banner.classList.add('hidden');
         }
         window.addEventListener('online', updateOfflineBanner);
         window.addEventListener('offline', updateOfflineBanner);
+
+        // ---------- Theme Chart.js defaults (gold family) ----------
+        (function themeChart() {
+            if (!window.Chart) return;
+            try {
+                const root = document.documentElement;
+                const body = document.body;
+                const isDark = root.getAttribute('data-theme') === 'dark'
+                            || body.classList.contains('dark-theme');
+                const get = (n, fb) => {
+                    try { return getComputedStyle(root).getPropertyValue(n).trim() || fb; }
+                    catch (e) { return fb; }
+                };
+                Chart.defaults.color = get('--text-primary', isDark ? '#EFE6D0' : '#231C0F');
+                Chart.defaults.borderColor = get('--border-color', isDark ? 'rgba(239,230,208,.1)' : 'rgba(0,0,0,.08)');
+                const fam = get('--app-font-family', '');
+                if (fam) Chart.defaults.font.family = fam;
+            } catch (e) {}
+        })();
 
         // ========== DEXIE HELPERS (reused from today-sales) ==========
         async function storeSalesInDexie(salesData) {
@@ -240,8 +600,9 @@
 
         // ---------- Render trend chart ----------
         function renderTrend(salesData) {
+            const msgEl = document.getElementById('trendOfflineMsg');
             if (!salesData || salesData.length === 0) {
-                document.getElementById('trendOfflineMsg').classList.remove('hidden');
+                if (msgEl) msgEl.classList.remove('hidden');
                 if (trendChart) trendChart.destroy();
                 trendChart = null;
                 return;
@@ -251,6 +612,7 @@
             const trendMap = new Map();
             for (const sale of salesData) {
                 const date = sale.sale_date ? sale.sale_date.split(' ')[0] : sale.date;
+                if (!date) continue;
                 if (!trendMap.has(date)) {
                     trendMap.set(date, { sales: 0, profit: 0 });
                 }
@@ -268,6 +630,15 @@
 
             if (trendChart) trendChart.destroy();
             const ctx = document.getElementById('trendChart').getContext('2d');
+
+            // Warm gold + success green so the chart reads as "AMESS"
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+                        || document.body.classList.contains('dark-theme');
+            const goldLine   = isDark ? '#E6C878' : '#C8A24A';
+            const goldFill   = isDark ? 'rgba(230,200,120,0.14)' : 'rgba(200,162,74,0.12)';
+            const greenLine  = isDark ? '#7FD3A5' : '#3E9B6A';
+            const greenFill  = isDark ? 'rgba(127,211,165,0.10)' : 'rgba(62,155,106,0.10)';
+
             trendChart = new Chart(ctx, {
                 type: 'line',
                 data: {
@@ -276,16 +647,28 @@
                         {
                             label: '{{ t("analytics.sales_chart") }} ({{ CURRENCY }})',
                             data: sales,
-                            borderColor: 'rgb(59, 130, 246)',
-                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            borderColor: goldLine,
+                            backgroundColor: goldFill,
+                            borderWidth: 2,
+                            pointBackgroundColor: goldLine,
+                            pointBorderColor: isDark ? '#1A150E' : '#FFFFFF',
+                            pointBorderWidth: 2,
+                            pointRadius: 3,
+                            pointHoverRadius: 5,
                             tension: 0.3,
                             fill: true
                         },
                         {
                             label: '{{ t("analytics.profit_chart") }} ({{ CURRENCY }})',
                             data: profits,
-                            borderColor: 'rgb(34, 197, 94)',
-                            backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                            borderColor: greenLine,
+                            backgroundColor: greenFill,
+                            borderWidth: 2,
+                            pointBackgroundColor: greenLine,
+                            pointBorderColor: isDark ? '#1A150E' : '#FFFFFF',
+                            pointBorderWidth: 2,
+                            pointRadius: 3,
+                            pointHoverRadius: 5,
                             tension: 0.3,
                             fill: true
                         }
@@ -294,7 +677,16 @@
                 options: {
                     responsive: true,
                     maintainAspectRatio: true,
+                    interaction: { mode: 'index', intersect: false },
                     plugins: {
+                        legend: {
+                            labels: {
+                                boxWidth: 12,
+                                padding: 12,
+                                color: Chart.defaults.color,
+                                font: { size: 11 }
+                            }
+                        },
                         tooltip: {
                             callbacks: {
                                 label: function(context) {
@@ -302,10 +694,26 @@
                                 }
                             }
                         }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: Chart.defaults.borderColor },
+                            ticks: { color: Chart.defaults.color, font: { size: 10 } }
+                        },
+                        y: {
+                            grid: { color: Chart.defaults.borderColor },
+                            ticks: {
+                                color: Chart.defaults.color,
+                                font: { size: 10 },
+                                callback: function (v) {
+                                    return '{{ CURRENCY }}' + Number(v).toFixed(0);
+                                }
+                            }
+                        }
                     }
                 }
             });
-            document.getElementById('trendOfflineMsg').classList.add('hidden');
+            if (msgEl) msgEl.classList.add('hidden');
         }
 
         // ---------- Render top products from filtered sales ----------
@@ -314,7 +722,7 @@
             container.innerHTML = '';
 
             if (!salesData || salesData.length === 0) {
-                container.innerHTML = '<div class="text-gray-400 text-center py-4">No product data available.</div>';
+                container.innerHTML = '<div class="an-empty">No product data available.</div>';
                 return;
             }
 
@@ -333,21 +741,26 @@
 
             sorted.forEach((p, index) => {
                 const div = document.createElement('div');
-                div.className = 'border-b pb-2 flex justify-between items-center';
+                div.className = 'an-top-row';
                 let medal = '';
                 if (index === 0) medal = '🥇 ';
                 else if (index === 1) medal = '🥈 ';
                 else if (index === 2) medal = '🥉 ';
                 div.innerHTML = `
-                    <div>
-                        <span class="font-medium">${medal}${p.name}</span>
-                        <span class="text-sm text-gray-500"> (${p.brand || 'No brand'} | ${p.category || 'No category'})</span>
+                    <div class="an-top-name">
+                        <span>${medal}<strong>${escapeHtml(p.name)}</strong></span>
+                        <span class="an-top-meta">(${escapeHtml(p.brand || 'No brand')} | ${escapeHtml(p.category || 'No category')})</span>
                     </div>
-                    <div>
-                        <span class="font-bold text-indigo-600">${p.qty} sold</span>
-                    </div>
+                    <div class="an-top-qty">${p.qty} sold</div>
                 `;
                 container.appendChild(div);
+            });
+        }
+
+        function escapeHtml(s) {
+            if (s === null || s === undefined) return '';
+            return String(s).replace(/[&<>"']/g, function (m) {
+                return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m];
             });
         }
 
@@ -392,10 +805,9 @@
                 refreshDataFromAPI().catch(err => console.warn('Background refresh failed:', err));
             } else {
                 // Offline – show note (already handled by offline banner)
-                // Optionally add a small note in top products
                 const container = document.getElementById('topProductsList');
                 const note = document.createElement('div');
-                note.className = 'text-xs text-gray-400 mt-2 text-center';
+                note.className = 'an-offline-note';
                 note.innerText = '⚠️ Data may be outdated (offline)';
                 container.appendChild(note);
             }
@@ -407,14 +819,24 @@
             await loadAnalyticsData();
         }
 
+        // ---------- Period button active state ----------
+        function setActivePeriodButton(periodKey) {
+            document.querySelectorAll('.an-period-btn').forEach(function (b) {
+                var on = b.getAttribute('data-period') === periodKey;
+                b.classList.toggle('is-on', on);
+                b.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+        }
+
         // ---------- Event listeners ----------
-        document.querySelectorAll('.period-btn').forEach(btn => {
+        document.querySelectorAll('.an-period-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 currentPeriod = btn.getAttribute('data-period');
                 customStartDate = null;
                 customEndDate = null;
                 document.getElementById('startDate').value = '';
                 document.getElementById('endDate').value = '';
+                setActivePeriodButton(currentPeriod);
                 reloadAnalytics();
             });
         });
@@ -426,6 +848,7 @@
                 customStartDate = start;
                 customEndDate = end;
                 currentPeriod = 'custom';
+                setActivePeriodButton(''); // no period button active when custom
                 reloadAnalytics();
             } else {
                 alert('Please select both start and end dates.');
@@ -440,6 +863,7 @@
         const today = new Date().toISOString().split('T')[0];
         document.getElementById('startDate').value = today;
         document.getElementById('endDate').value = today;
+        updateOfflineBanner();
         reloadAnalytics();
     });
 </script>
