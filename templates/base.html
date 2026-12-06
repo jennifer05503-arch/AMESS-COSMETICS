@@ -95,6 +95,25 @@
                 if (size)   document.documentElement.setAttribute('data-font-size', size);
                 if (family) document.documentElement.setAttribute('data-font-family', family);
             };
+            /* LIVE_SETTINGS_APPLY — called from /settings after a successful save
+               so the theme/font/currency change is visible instantly, no reload. */
+            window.applyAppSettings = function (s) {
+                if (!s) return;
+                try {
+                    if (s.theme)      window.applyAppTheme(s.theme);
+                    if (s.font_size || s.font_family)
+                        window.applyAppTypography(s.font_size, s.font_family);
+                    window.APP_SETTINGS = window.APP_SETTINGS || {};
+                    if (s.currency_symbol) window.APP_SETTINGS.currencySymbol = s.currency_symbol;
+                    if (s.currency_code)   window.APP_SETTINGS.currencyCode   = s.currency_code;
+                    if (s.date_format)     window.APP_SETTINGS.dateFormat     = s.date_format;
+                    if (s.language)        window.APP_SETTINGS.language       = s.language;
+                    if (s.low_stock_threshold !== undefined && s.low_stock_threshold !== null) {
+                        var _n = parseInt(s.low_stock_threshold, 10);
+                        if (!isNaN(_n)) window.APP_SETTINGS.lowStockThreshold = _n;
+                    }
+                } catch (e) {}
+            };
             window.applyAppTypography(window.APP_SETTINGS.fontSize, window.APP_SETTINGS.fontFamily);
             document.addEventListener('DOMContentLoaded', function () {
                 window.applyAppTheme(window.APP_SETTINGS.theme);
@@ -120,8 +139,8 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js?v=115')
-                .then(() => console.log('✅ Service Worker registered (v115)'))
+            navigator.serviceWorker.register('/sw.js?v=117')
+                .then(() => console.log('✅ Service Worker registered (v117)'))
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
     </script>
@@ -434,8 +453,306 @@
     <script>
         window.addEventListener('load', function () { document.body.classList.add('app-loaded'); });
     </script>
+
+    <!-- ============================================================
+         PWA UPDATE — banner + modal styles
+         ============================================================ -->
+    <style>
+        /* ---------- UPDATE BANNER ---------- */
+        #pwa-update-banner {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+            background: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            color: #1A1408;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            z-index: 9992;
+            box-shadow: 0 6px 20px rgba(200, 162, 74, 0.45);
+            transform: translateY(-120%);
+            transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+            font-weight: 600;
+            font-family: var(--app-font-family);
+        }
+        #pwa-update-banner.show { transform: translateY(0); }
+        #pwa-update-banner .pwa-ub-icon {
+            font-size: 22px;
+            flex-shrink: 0;
+            line-height: 1;
+        }
+        #pwa-update-banner .pwa-ub-text { flex: 1; min-width: 0; }
+        #pwa-update-banner .pwa-ub-title {
+            margin: 0; font-weight: 700; font-size: 14px; line-height: 1.2;
+        }
+        #pwa-update-banner .pwa-ub-sub {
+            margin: 2px 0 0; font-size: 12px; line-height: 1.35;
+            color: #3D2E0E;
+        }
+        #pwa-update-banner .pwa-ub-cta {
+            flex-shrink: 0;
+            background: #16120B;
+            color: #E6C878;
+            font-weight: 700;
+            font-size: 13px;
+            padding: 8px 14px;
+            border-radius: 10px;
+            border: 0;
+            cursor: pointer;
+            font-family: inherit;
+            transition: background 0.15s;
+            white-space: nowrap;
+        }
+        #pwa-update-banner .pwa-ub-cta:hover { background: #2A2315; }
+        #pwa-update-banner .pwa-ub-close {
+            flex-shrink: 0;
+            background: transparent;
+            border: 0;
+            color: #3D2E0E;
+            font-size: 22px;
+            line-height: 1;
+            cursor: pointer;
+            padding: 4px 8px;
+            margin-left: -6px;
+            font-family: Arial, sans-serif;
+        }
+        #pwa-update-banner .pwa-ub-close:hover { color: #16120B; }
+        @media (max-width: 480px) {
+            #pwa-update-banner .pwa-ub-sub { display: none; }
+            #pwa-update-banner { padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px; gap: 8px; }
+            #pwa-update-banner .pwa-ub-cta { font-size: 12px; padding: 7px 12px; }
+        }
+
+        /* ---------- UPDATE MODAL ---------- */
+        #pwa-update-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 9999998;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            font-family: var(--app-font-family);
+        }
+        #pwa-update-modal.open { display: flex; }
+        #pwa-update-modal .pwa-modal-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(10, 8, 4, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            animation: pwaFadeIn 0.22s ease-out;
+        }
+        @keyframes pwaFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        #pwa-update-modal .pwa-modal-card {
+            position: relative;
+            background: #FFFDF6;
+            border-radius: 20px;
+            padding: 34px 28px 28px;
+            max-width: 430px;
+            width: 100%;
+            text-align: center;
+            border-top: 4px solid #C8A24A;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(200, 162, 74, 0.22);
+            animation: pwaModalIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        @keyframes pwaModalIn {
+            from { opacity: 0; transform: translateY(24px) scale(0.94); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        #pwa-update-modal .pwa-modal-icon {
+            position: relative;
+            width: 72px;
+            height: 72px;
+            margin: 0 auto 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #pwa-update-modal .pwa-modal-spinner {
+            position: absolute;
+            width: 72px;
+            height: 72px;
+            border: 4px solid #EADFC0;
+            border-top-color: #C8A24A;
+            border-right-color: #E6C878;
+            border-radius: 50%;
+            animation: pwaSpin 0.9s linear infinite;
+        }
+        #pwa-update-modal .pwa-modal-check {
+            position: absolute;
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            color: #1A1408;
+            font-size: 34px;
+            font-weight: 900;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 20px rgba(200, 162, 74, 0.45);
+            animation: pwaPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        #pwa-update-modal.is-done .pwa-modal-spinner { display: none; }
+        #pwa-update-modal.is-done .pwa-modal-check   { display: flex; }
+        @keyframes pwaSpin { to { transform: rotate(360deg); } }
+        @keyframes pwaPop {
+            from { transform: scale(0.5); opacity: 0; }
+            to   { transform: scale(1); opacity: 1; }
+        }
+        #pwa-update-modal .pwa-modal-title {
+            margin: 0 0 8px;
+            font-size: 20px;
+            font-weight: 800;
+            color: #231C0F;
+            letter-spacing: -0.2px;
+        }
+        #pwa-update-modal .pwa-modal-text {
+            margin: 0 0 18px;
+            font-size: 14px;
+            color: #5C5138;
+            line-height: 1.5;
+        }
+        #pwa-update-modal .pwa-modal-progress {
+            height: 6px;
+            background: #F1EBDA;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 0 0 10px;
+        }
+        #pwa-update-modal .pwa-modal-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            border-radius: 3px;
+            transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        #pwa-update-modal .pwa-modal-hint {
+            margin: 0;
+            font-size: 12px;
+            color: #A8997A;
+            letter-spacing: 0.02em;
+        }
+        #pwa-update-modal .pwa-modal-actions {
+            margin-top: 20px;
+            display: none;
+            justify-content: center;
+            gap: 10px;
+        }
+        #pwa-update-modal.has-error .pwa-modal-actions { display: flex; }
+        #pwa-update-modal.has-error .pwa-modal-spinner { animation-duration: 3s; border-top-color: #D64545; }
+        #pwa-update-modal.has-error .pwa-modal-title { color: #8F2A2A; }
+        #pwa-update-modal .pwa-modal-btn {
+            padding: 10px 20px;
+            border-radius: 10px;
+            border: 0;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: 700;
+            font-size: 13px;
+            transition: background 0.15s, transform 0.1s;
+        }
+        #pwa-update-modal .pwa-modal-btn:active { transform: scale(0.97); }
+        #pwa-update-modal .pwa-modal-btn--primary {
+            background: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
+            color: #1A1408;
+        }
+        #pwa-update-modal .pwa-modal-btn--primary:hover { filter: brightness(0.95); }
+        #pwa-update-modal .pwa-modal-btn--ghost {
+            background: #F4EEDD;
+            color: #5C5138;
+        }
+        #pwa-update-modal .pwa-modal-btn--ghost:hover { background: #EFE3C2; }
+        @media (max-width: 480px) {
+            #pwa-update-modal .pwa-modal-card { padding: 26px 20px 22px; border-radius: 18px; }
+            #pwa-update-modal .pwa-modal-icon,
+            #pwa-update-modal .pwa-modal-spinner,
+            #pwa-update-modal .pwa-modal-check { width: 60px; height: 60px; }
+            #pwa-update-modal .pwa-modal-title { font-size: 18px; }
+            #pwa-update-modal .pwa-modal-text { font-size: 13px; }
+        }
+
+        /* ---------- SIDEBAR "CHECK FOR UPDATES" ---------- */
+        #check-updates-link {
+            position: relative;
+            transition: background 0.15s, color 0.15s;
+        }
+        #check-updates-link:hover { background: rgba(200, 162, 74, 0.08); }
+        #check-updates-link.has-update {
+            background: rgba(230, 200, 120, 0.14);
+            border-left: 3px solid #E6C878 !important;
+            padding-left: calc(1rem - 3px);
+        }
+        #update-dot {
+            display: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #E6C878;
+            box-shadow: 0 0 0 2px rgba(230, 200, 120, 0.35);
+            animation: pwaUpdatePulse 1.8s ease-out infinite;
+            flex-shrink: 0;
+            margin-left: auto;
+        }
+        #update-dot.show { display: inline-block; }
+        @keyframes pwaUpdatePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50%      { opacity: 0.5; transform: scale(1.25); }
+        }
+        body.dark-theme #pwa-update-modal .pwa-modal-card { background: #1A150E; color: #EFE6D0; }
+        body.dark-theme #pwa-update-modal .pwa-modal-title { color: #F8F3E4; }
+        body.dark-theme #pwa-update-modal .pwa-modal-text  { color: #A8997A; }
+        body.dark-theme #pwa-update-modal .pwa-modal-progress { background: #2A2216; }
+        body.dark-theme #pwa-update-modal .pwa-modal-hint  { color: #857757; }
+        body.dark-theme #pwa-update-modal .pwa-modal-btn--ghost { background: #2A2216; color: #CDBE98; }
+        body.dark-theme #pwa-update-modal .pwa-modal-btn--ghost:hover { background: #3A2F1C; }
+        @media (prefers-reduced-motion: reduce) {
+            #pwa-update-modal .pwa-modal-spinner,
+            #update-dot { animation: none !important; }
+        }
+    </style>
 </head>
 <body>
+
+<!-- ============================================================ -->
+<!-- PWA UPDATE BANNER                                            -->
+<!-- ============================================================ -->
+<div id="pwa-update-banner" role="alert" aria-live="polite">
+    <span class="pwa-ub-icon">✦</span>
+    <div class="pwa-ub-text">
+        <p class="pwa-ub-title">Update available</p>
+        <p class="pwa-ub-sub">A new version of AMESS POS is ready.</p>
+    </div>
+    <button class="pwa-ub-cta" onclick="pwaOpenUpdateModal()">Update now</button>
+    <button class="pwa-ub-close" onclick="pwaDismissBanner()" aria-label="Dismiss">&times;</button>
+</div>
+
+<!-- ============================================================ -->
+<!-- PWA UPDATE MODAL                                             -->
+<!-- ============================================================ -->
+<div id="pwa-update-modal" role="dialog" aria-modal="true" aria-labelledby="pwa-modal-title">
+    <div class="pwa-modal-backdrop" onclick="pwaModalBackdropClick(event)"></div>
+    <div class="pwa-modal-card">
+        <div class="pwa-modal-icon">
+            <div class="pwa-modal-spinner"></div>
+            <span class="pwa-modal-check">✓</span>
+        </div>
+        <h3 id="pwa-modal-title" class="pwa-modal-title">Installing update…</h3>
+        <p id="pwa-modal-text" class="pwa-modal-text">Please wait, we're preparing the new version.</p>
+        <div class="pwa-modal-progress">
+            <div id="pwa-modal-progress-bar" class="pwa-modal-progress-bar"></div>
+        </div>
+        <p class="pwa-modal-hint">The app will restart automatically.</p>
+        <div class="pwa-modal-actions">
+            <button class="pwa-modal-btn pwa-modal-btn--ghost" onclick="pwaCloseUpdateModal()">Close</button>
+            <button class="pwa-modal-btn pwa-modal-btn--primary" onclick="pwaManualReload()">Reload now</button>
+        </div>
+    </div>
+</div>
 
 <div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
     <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:spin 0.8s linear infinite; margin-bottom:20px;"></div>
@@ -532,10 +849,6 @@
             <a href="/analytics" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-chart-pie w-5"></i> {{ t('nav.analytics') }}
             </a>
-            <a href="/preview-data" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
-                <i class="fas fa-table w-4 text-center"></i>
-                <span>Excel Preview</span>
-            </a>
             <a href="/archive" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-archive w-5"></i> {{ t('nav.archive') }}
             </a>
@@ -590,9 +903,6 @@
                 <i class="fas fa-shopping-cart w-5"></i> {{ t('nav.purchases_scr') }}
             </a>
             {% endif %}
-            <a href="/inventory/import" target="_blank" onclick="if(window.oxShowOpening) window.oxShowOpening();" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
-                <i class="fas fa-file-import w-5"></i> {{ t('nav.import') }}
-            </a>
             <a href="/admin/users" class="nav-link flex items-center gap-3 px-3 py-2 rounded-lg transition text-sm">
                 <i class="fas fa-users-cog w-5"></i> {{ t('nav.users') }}
             </a>
@@ -625,6 +935,14 @@
                 </button>
             </div>
             {% endif %}
+
+            <a href="#" id="check-updates-link" onclick="event.preventDefault(); pwaCheckForUpdates();"
+               class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg transition-colors mt-2"
+               style="color:#C8A24A; border-top:1px solid rgba(200,162,74,0.2);">
+                <i class="fas fa-sync-alt" style="font-size:1rem;"></i>
+                <span id="check-updates-label">Check for updates</span>
+                <span id="update-dot" aria-hidden="true"></span>
+            </a>
 
             <a href="#" id="forceRefreshBtn" onclick="forceSystemRefresh(event)"
                class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg transition-colors mt-2"
@@ -1000,7 +1318,7 @@
     const APP_VERSION = 'v4';
     const INSTALL_PASSWORD = 'oxsmart2050';
     const PIN_CODE = '2050';
-    const PROTECTED_ROUTES = ['/', '/products', '/products/screens', '/sales', '/sales/screens', '/purchases', '/purchases/screens', '/analytics', '/today-sales', '/today-sales/screens', '/archive', '/claims', '/logs', '/admin/users', '/settings', '/inventory/import', '/preview-data', '/activities'];
+    const PROTECTED_ROUTES = ['/', '/products', '/products/screens', '/sales', '/sales/screens', '/purchases', '/purchases/screens', '/analytics', '/today-sales', '/today-sales/screens', '/archive', '/claims', '/logs', '/admin/users', '/settings', '/activities'];
 
     async function cacheAllPages() {
         if (!('serviceWorker' in navigator)) return;
@@ -1425,7 +1743,7 @@
     N.clearAll = function () { var r = origClear.apply(this, arguments); clearRemote(); return r; };
   }
   window.ServerNotifs = { refresh: refresh, dismiss: dismissRemote, clearAll: clearRemote, PREFIX: PREFIX };
-  setInterval(function () { try { refresh({ force: true }); } catch (e) {} }, 8000);
+  setInterval(function () { try { refresh({ force: true }); } catch (e) {} }, 30000);
   document.addEventListener('DOMContentLoaded', function () {
     var _pub = ['/login', '/signup'];
     if (_pub.some(function (p) { return window.location.pathname.indexOf(p) === 0; })) return;
@@ -1608,53 +1926,9 @@ window.OX_LOGOUT_CLEAR = function() {
 </script>
 
 <!-- ============================================================ -->
-<!-- MEGA_UI_V1 — Calculator + AI chat (drag handle + New Chat)   -->
+<!-- CALCULATOR (AI chat removed)                                 -->
 <!-- ============================================================ -->
 <style>
-    #ai-assistant-btn {
-        position: fixed; bottom: 24px; right: 84px;
-        width: 56px; height: 56px; border-radius: 50%;
-        background: var(--gold-gradient); color: #1A1408;
-        display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 4px 14px rgba(200, 162, 74, 0.5);
-        cursor: grab; z-index: 999998; font-size: 28px;
-        user-select: none; touch-action: none;
-    }
-    #ai-chat-window {
-        position: fixed; bottom: 90px; right: 24px;
-        width: 350px; max-width: calc(100vw - 24px); height: 500px; max-height: calc(100vh - 120px);
-        background: white; border-radius: 14px;
-        box-shadow: 0 10px 28px rgba(40,28,6,0.28);
-        display: none; flex-direction: column; z-index: 999999;
-        border: 1px solid #E9E1CD; overflow: hidden; resize: both; min-width: 300px; min-height: 300px;
-    }
-    #ai-chat-header {
-        background: linear-gradient(135deg, #2A2315 0%, #16120B 100%); color: #E6C878; padding: 10px 12px;
-        display: flex; align-items: center; gap: 8px;
-        font-weight: bold; cursor: grab; user-select: none; touch-action: none;
-        border-bottom: 2px solid #C8A24A;
-    }
-    #ai-chat-drag-handle {
-        font-size: 1rem; line-height: 1;
-        padding: 2px 8px; background: rgba(230,200,120,0.16);
-        border-radius: 6px; cursor: grab; flex-shrink: 0;
-    }
-    #ai-chat-title { flex: 1; font-size: 0.9rem; }
-    .ai-hdr-btn {
-        cursor: pointer; font-size: 12px; background: rgba(230,200,120,0.18);
-        padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(200,162,74,0.35); color: #E6C878;
-        font-weight: 700;
-    }
-    .ai-hdr-btn:hover { background: rgba(230,200,120,0.3); }
-    #ai-chat-body { flex: 1; padding: 12px; overflow-y: auto; background: #FBF8F1; display: flex; flex-direction: column; }
-    #ai-chat-input-area { display: flex; padding: 12px; background: white; border-top: 1px solid #E9E1CD; }
-    #ai-chat-input { flex: 1; border: 1px solid #DDD2B6; border-radius: 20px; padding: 8px 12px; outline: none; }
-    #ai-chat-input:focus { border-color: #C8A24A; box-shadow: 0 0 0 2px rgba(200,162,74,0.18); }
-    #ai-chat-send { background: var(--gold-gradient); color: #1A1408; border: none; border-radius: 50%; width: 36px; height: 36px; margin-left: 8px; cursor: pointer; font-weight: 700; }
-    .ai-msg { margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px; max-width: 85%; line-height: 1.4; }
-    .ai-msg.bot { background: #F4EEDD; color: #7A5F1F; align-self: flex-start; border-bottom-left-radius: 0; }
-    .ai-msg.user { background: var(--gold-gradient); color: #1A1408; align-self: flex-end; margin-bottom-right-radius: 0; }
-
     #calc-modal { position: fixed; inset: 0; background: rgba(10,8,4,0.55); display: none; align-items: center; justify-content: center; z-index: 999999; }
     #calc-box { background: white; padding: 20px; border-radius: 14px; width: 95vw; max-width: 400px; border-top: 4px solid var(--gold); box-shadow: 0 24px 60px rgba(0,0,0,0.4); }
     #calc-screen { width: 100%; height: 50px; text-align: right; font-size: 24px; margin-bottom: 10px; border: 1px solid #DDD2B6; border-radius: 8px; padding: 5px; background: #FBF8F1; color: #231C0F; font-family: ui-monospace, Consolas, monospace; }
@@ -1664,25 +1938,6 @@ window.OX_LOGOUT_CLEAR = function() {
     .calc-btn.op { background: #F2E4B8; color: #7A5F1F; }
     .calc-btn.op:hover { background: #EAD9A0; }
 </style>
-
-<div id="ai-assistant-btn" onclick="toggleAIChat()">🤖</div>
-<div id="ai-chat-window">
-    <div id="ai-chat-header">
-        <span id="ai-chat-drag-handle" title="Drag to move">⠿</span>
-        <span id="ai-chat-title">🤖 Smart Assistant</span>
-        <button class="ai-hdr-btn" onclick="startNewChat(event)" title="New chat">+ New</button>
-        <button class="ai-hdr-btn" id="ai-chat-history-btn" onclick="toggleChatHistory()">History</button>
-        <span style="cursor:pointer; font-size:1.2rem;" onclick="toggleAIChat()">✕</span>
-    </div>
-    <div id="ai-chat-history-list" class="hidden" style="padding: 10px; background: #FBF8F1; border-bottom: 1px solid #E9E1CD; max-height: 150px; overflow-y: auto;"></div>
-    <div id="ai-chat-body">
-        <div class="ai-msg bot">Hello! 👋 I am your Smart Assistant. Try asking "how many products do I have?"</div>
-    </div>
-    <div id="ai-chat-input-area">
-        <textarea id="ai-chat-input" rows="1" placeholder="Ask about your data..." onkeypress="if(event.key==='Enter' && !event.shiftKey) { event.preventDefault(); sendAIMessage(); }" style="resize:none; overflow-y:hidden;"></textarea>
-        <button id="ai-chat-send" onclick="sendAIMessage()">➤</button>
-    </div>
-</div>
 
 <div id="calc-modal">
     <div id="calc-box">
@@ -1728,63 +1983,227 @@ function calcPress(val) {
     screen.value += val;
 }
 window.calcPress = calcPress;
+</script>
 
-const OX_AI = {
-    chatHistory: [],
-    currentChatId: Date.now(),
-    addMessage: function (role, text) {
-        var body = document.getElementById('ai-chat-body');
-        if (body) {
-            body.innerHTML += '<div class="ai-msg ' + role + '">' + text.replace(/\n/g, '<br>') + '</div>';
-            body.scrollTop = body.scrollHeight;
-        }
-    },
-    processQuery: async function (text) {
-        var lower = text.toLowerCase();
-        var ai = this;
-        if (typeof db === 'undefined' || !db) return this.addMessage('bot', '⚠️ Local data not available right now.');
-        if (lower.includes('product')) {
-            try { var count = await db.products.count(); return this.addMessage('bot', 'You have **' + count + '** products in your database.'); }
-            catch (e) { return this.addMessage('bot', 'Could not read products.'); }
-        }
-        if (lower.includes('sale')) {
-            try { var c = await db.sales.count(); return this.addMessage('bot', 'You have **' + c + '** recorded sales.'); }
-            catch (e) { return this.addMessage('bot', 'Could not read sales.'); }
-        }
-        this.addMessage('bot', 'Try asking "how many products do I have?" or "how many sales?".');
+<!-- ============================================================ -->
+<!-- PWA UPDATE FLOW — detect + modal + apply + reload            -->
+<!-- ============================================================ -->
+<script>
+(function () {
+    'use strict';
+    if (!('serviceWorker' in navigator)) return;
+
+    var newWorker = null;
+    var refreshing = false;
+    var bannerDismissed = false;
+    var modalState = 'idle'; /* idle | preparing | applying | activating | done | error */
+
+    var banner    = document.getElementById('pwa-update-banner');
+    var modal     = document.getElementById('pwa-update-modal');
+    var mTitle    = document.getElementById('pwa-modal-title');
+    var mText     = document.getElementById('pwa-modal-text');
+    var mProgress = document.getElementById('pwa-modal-progress-bar');
+    var label     = document.getElementById('check-updates-label');
+    var dot       = document.getElementById('update-dot');
+    var link      = document.getElementById('check-updates-link');
+
+    function setLabel(t) { if (label) label.textContent = t; }
+    function setProgress(pct) { if (mProgress) mProgress.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+    function setModalTitle(t) { if (mTitle) mTitle.textContent = t; }
+    function setModalText(t)  { if (mText)  mText.textContent  = t; }
+
+    function showBanner() {
+        if (!banner) return;
+        bannerDismissed = false;
+        banner.classList.add('show');
+        if (dot)  dot.classList.add('show');
+        if (link) link.classList.add('has-update');
+        setLabel('Update available');
     }
-};
+    function hideBanner() {
+        if (!banner) return;
+        banner.classList.remove('show');
+        if (dot)  dot.classList.remove('show');
+        if (link) link.classList.remove('has-update');
+        setLabel('Check for updates');
+    }
 
-function toggleAIChat() {
-    var win = document.getElementById('ai-chat-window');
-    if (win) win.style.display = win.style.display === 'flex' ? 'none' : 'flex';
-}
-window.toggleAIChat = toggleAIChat;
+    window.pwaDismissBanner = function () {
+        bannerDismissed = true;
+        hideBanner();
+    };
 
-function sendAIMessage() {
-    var input = document.getElementById('ai-chat-input');
-    if (!input) return;
-    var text = input.value.trim();
-    if (!text) return;
-    OX_AI.addMessage('user', text);
-    input.value = '';
-    setTimeout(function () { OX_AI.processQuery(text); }, 250);
-}
-window.sendAIMessage = sendAIMessage;
+    window.pwaCloseUpdateModal = function () {
+        /* Only allow closing before we've started applying */
+        if (modalState === 'preparing' || modalState === 'idle' || modalState === 'error') {
+            if (modal) modal.classList.remove('open', 'has-error', 'is-done');
+            modalState = 'idle';
+            setProgress(0);
+        }
+    };
 
-function startNewChat(e) {
-    if (e) e.stopPropagation();
-    OX_AI.currentChatId = Date.now();
-    var body = document.getElementById('ai-chat-body');
-    if (body) body.innerHTML = '<div class="ai-msg bot">New chat started. How can I help? 👋</div>';
-}
-window.startNewChat = startNewChat;
+    window.pwaModalBackdropClick = function (evt) {
+        if (evt && evt.target && evt.target.classList.contains('pwa-modal-backdrop')) {
+            window.pwaCloseUpdateModal();
+        }
+    };
 
-function toggleChatHistory() {
-    var list = document.getElementById('ai-chat-history-list');
-    if (list) list.classList.toggle('hidden');
-}
-window.toggleChatHistory = toggleChatHistory;
+    window.pwaManualReload = function () {
+        try { window.location.reload(true); }
+        catch (e) { window.location.reload(); }
+    };
+
+    window.pwaOpenUpdateModal = function () {
+        if (!modal) return;
+
+        if (!newWorker) {
+            /* No pending worker → probably already up to date */
+            modalState = 'error';
+            modal.classList.add('open', 'has-error');
+            setModalTitle('Already up to date');
+            setModalText('You are running the latest version of AMESS POS.');
+            setProgress(100);
+            setTimeout(function () {
+                if (modalState === 'error') {
+                    modal.classList.remove('open', 'has-error');
+                    modalState = 'idle';
+                }
+            }, 2400);
+            hideBanner();
+            return;
+        }
+
+        modalState = 'preparing';
+        modal.classList.remove('has-error', 'is-done');
+        modal.classList.add('open');
+        setModalTitle('Installing update…');
+        setModalText('Preparing the new version of AMESS POS.');
+        setProgress(15);
+
+        /* Slight delay so the "Preparing" frame is visible */
+        setTimeout(function () {
+            if (modalState !== 'preparing') return;
+            modalState = 'applying';
+            setModalTitle('Applying update…');
+            setModalText('Activating the new version. This will only take a moment.');
+            setProgress(45);
+
+            try {
+                newWorker.postMessage({ type: 'SKIP_WAITING' });
+            } catch (e) {
+                console.error('[update] SKIP_WAITING failed:', e);
+                modalState = 'error';
+                modal.classList.add('has-error');
+                setModalTitle('Update failed');
+                setModalText('Could not activate the new version. Please reload manually.');
+                return;
+            }
+
+            /* Fallback: if controllerchange hasn't fired in 6s, show manual reload */
+            setTimeout(function () {
+                if (!refreshing && modalState === 'applying') {
+                    modalState = 'error';
+                    modal.classList.add('has-error');
+                    setModalTitle('Taking too long');
+                    setModalText('The new version is taking longer than expected. Tap "Reload now".');
+                }
+            }, 6000);
+        }, 400);
+    };
+
+    window.pwaCheckForUpdates = async function () {
+        if (!('serviceWorker' in navigator)) {
+            setLabel('Not supported');
+            setTimeout(function () { setLabel('Check for updates'); }, 2000);
+            return;
+        }
+        try {
+            var reg = await navigator.serviceWorker.getRegistration();
+            if (!reg) {
+                setLabel('Not installed');
+                setTimeout(function () { setLabel('Check for updates'); }, 2000);
+                return;
+            }
+            setLabel('Checking…');
+            await reg.update();
+            setTimeout(function () {
+                if (newWorker) {
+                    setLabel('Update available');
+                    showBanner();
+                    bannerDismissed = false;
+                } else {
+                    setLabel('Up to date ✓');
+                    setTimeout(function () {
+                        if (!newWorker) setLabel('Check for updates');
+                    }, 2200);
+                }
+            }, 1500);
+        } catch (err) {
+            console.error('[update] check failed:', err);
+            setLabel('Check failed');
+            setTimeout(function () { setLabel('Check for updates'); }, 2000);
+        }
+    };
+
+    /* Detect waiting SW that already exists on page load */
+    navigator.serviceWorker.ready.then(function (reg) {
+        if (reg.waiting && navigator.serviceWorker.controller) {
+            newWorker = reg.waiting;
+            showBanner();
+        }
+
+        reg.addEventListener('updatefound', function () {
+            var installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', function () {
+                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                    newWorker = installing;
+                    showBanner();
+                }
+            });
+        });
+    });
+
+    /* When the new SW takes over, complete the flow */
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!newWorker) return;
+        refreshing = true;
+        modalState = 'activating';
+        if (modal && modal.classList.contains('open')) {
+            modal.classList.add('is-done');
+            setModalTitle('Update installed');
+            setModalText('Restarting with the new version…');
+            setProgress(100);
+        }
+        /* Tiny pause so the check mark is visible */
+        setTimeout(function () {
+            try { window.location.reload(true); }
+            catch (e) { window.location.reload(); }
+        }, 500);
+    });
+
+    /* Background poll for updates — hourly + on focus */
+    setInterval(async function () {
+        try {
+            var reg = await navigator.serviceWorker.getRegistration();
+            if (reg) await reg.update();
+        } catch (e) {}
+    }, 60 * 60 * 1000);
+
+    window.addEventListener('focus', async function () {
+        try {
+            var reg = await navigator.serviceWorker.getRegistration();
+            if (reg) await reg.update();
+        } catch (e) {}
+    });
+
+    /* Esc closes the modal if it's still in a closable state */
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && modal && modal.classList.contains('open')) {
+            window.pwaCloseUpdateModal();
+        }
+    });
+})();
 </script>
 </body>
 </html>

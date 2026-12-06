@@ -377,8 +377,7 @@ if USE_POSTGRES:
         """Idempotent: create base schema if missing, then ALWAYS replay every
         migration. Every migration uses IF NOT EXISTS, so re-running is a
         no-op for existing columns — but it *will* add columns that a previous
-        deploy missed (e.g. the timezone / font_size / font_family columns
-        that were silently skipped because the pool never ran migrations)."""
+        deploy missed."""
         cur = conn.cursor()
         try:
             cur.execute(
@@ -410,6 +409,75 @@ if USE_POSTGRES:
                 pass
 
     # ------------------------------------------------------------------
+    # POOLED CONNECTION WRAPPER
+    # ------------------------------------------------------------------
+    # Every `conn.close()` call in the codebase — and there are hundreds —
+    # used to kill the underlying socket without telling the pool. The pool
+    # slot stayed "checked out" forever, and after 15 closes the pool was
+    # dead (PoolError: connection pool exhausted) even though nothing was
+    # actually in use.
+    #
+    # `_wrap_pooled_conn()` replaces `conn.close` with a method that:
+    #   • rolls back any open transaction
+    #   • puts the connection back into the pool (slot freed)
+    #   • falls back to real close only if putconn itself fails
+    #
+    # Because psycopg2 connection objects allow arbitrary attribute
+    # assignment, this works with zero changes in any route. Direct
+    # connections (`get_direct_connection()`) are not wrapped — their
+    # close() still actually closes them, which is correct.
+    # ------------------------------------------------------------------
+    def _wrap_pooled_conn(conn):
+        # Fresh lease — reset the returned flag
+        try:
+            conn._pool_returned = False
+        except Exception:
+            pass
+
+        if getattr(conn, '_pool_close_wrapped', False):
+            return conn
+
+        _orig_close = conn.close
+
+        def _pooled_close():
+            # Idempotent: a second close() is a no-op
+            if getattr(conn, '_pool_returned', False):
+                return
+            try:
+                conn._pool_returned = True
+            except Exception:
+                pass
+
+            # Clean state before handing back to the pool
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+
+            try:
+                if connection_pool is not None:
+                    connection_pool.putconn(conn)
+                    return
+            except Exception:
+                pass
+
+            # Pool gone (shutdown / rebuild) — close for real
+            try:
+                _orig_close()
+            except Exception:
+                pass
+
+        try:
+            conn.close = _pooled_close
+            conn._pool_close_wrapped = True
+        except Exception:
+            # If we can't patch it, fall back to old behavior (leaks a slot
+            # rather than crashing) — shouldn't happen on real psycopg2 conns.
+            pass
+
+        return conn
+
+    # ------------------------------------------------------------------
     # POOL_INIT — runs migrations once, no spam, aggressive keepalives
     # ------------------------------------------------------------------
     def init_pool():
@@ -432,9 +500,9 @@ if USE_POSTGRES:
                     15,
                     DATABASE_URL,
                     keepalives=1,
-                    keepalives_idle=20,       # faster than default 30
+                    keepalives_idle=20,
                     keepalives_interval=10,
-                    keepalives_count=3,       # fewer misses before declaring dead
+                    keepalives_count=3,
                     connect_timeout=10,
                     sslmode='require',
                     options='-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000',
@@ -450,11 +518,9 @@ if USE_POSTGRES:
                 finally:
                     connection_pool.putconn(test_conn)
 
-                # ✅ THE FIX — run migrations once on first pool init.
-                # Previously this block only ran inside get_direct_connection(),
-                # which is only called when the pool FAILS. A healthy pool
-                # meant the schema ALTERs never executed, so new columns like
-                # user_settings.timezone were never created.
+                # ✅ Run migrations once on first pool init — the schema ALTERs
+                # never executed before because they were only reached inside
+                # get_direct_connection(), which only runs on pool failure.
                 if not _schema_verified:
                     with _schema_lock:
                         if not _schema_verified:
@@ -480,7 +546,7 @@ if USE_POSTGRES:
                 return False
 
     # ------------------------------------------------------------------
-    # GET_CONNECTION — fast pre-ping, no pool rebuild on dead conns
+    # GET_CONNECTION — fast pre-ping, pooled-close wrapper
     # ------------------------------------------------------------------
     def get_connection():
         global connection_pool
@@ -497,14 +563,12 @@ if USE_POSTGRES:
             try:
                 conn = connection_pool.getconn()
             except pool.PoolError as e:
-                # Pool exhausted (all max in use) — wait briefly, then retry
                 print(f"Pool exhausted (attempt {attempt+1}/{MAX_RETRIES}): {e}")
                 if attempt < MAX_RETRIES - 1:
                     time.sleep(0.5 * (attempt + 1))
                     continue
                 return get_direct_connection()
             except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
-                # Pool can't produce a connection — try rebuilding once
                 print(f"Pool connect error (attempt {attempt+1}/{MAX_RETRIES}): {e}")
                 if attempt == 0:
                     init_pool()
@@ -523,10 +587,12 @@ if USE_POSTGRES:
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
                 cursor.close()
-                return conn
+
+                # ✅ Wrap close() BEFORE returning to the caller so any
+                # `conn.close()` in any route returns the slot to the pool.
+                return _wrap_pooled_conn(conn)
 
             except (psycopg2.OperationalError, psycopg2.InterfaceError):
-                # Dead connection — discard JUST this one, don't rebuild pool
                 try:
                     connection_pool.putconn(conn, close=True)
                 except Exception:
@@ -534,15 +600,13 @@ if USE_POSTGRES:
                         conn.close()
                     except Exception:
                         pass
-                # Loop tries the next connection from the pool (usually alive)
                 continue
 
-        # All retries exhausted
         print("Pool failed after retries, using direct connection")
         return get_direct_connection()
 
     # ------------------------------------------------------------------
-    # GET_DIRECT_CONNECTION — same migration helper, same "once per process"
+    # GET_DIRECT_CONNECTION — NOT wrapped (real close = real close)
     # ------------------------------------------------------------------
     def get_direct_connection():
         global _schema_verified
@@ -560,7 +624,6 @@ if USE_POSTGRES:
                     application_name='amess-pos-direct',
                 )
 
-                # Schema check only on first direct connect
                 if not _schema_verified:
                     with _schema_lock:
                         if not _schema_verified:
@@ -580,14 +643,17 @@ if USE_POSTGRES:
                     raise
 
     # ------------------------------------------------------------------
-    # RETURN_CONNECTION — cleanly handle closed connections
+    # RETURN_CONNECTION — safe to call alongside close() (idempotent)
     # ------------------------------------------------------------------
     def return_connection(conn):
         global connection_pool
         if conn is None:
             return
 
-        # Already closed? Just make sure the OS releases it
+        # The wrapped close() already returned it — nothing to do
+        if getattr(conn, '_pool_returned', False):
+            return
+
         if getattr(conn, 'closed', 0) != 0:
             try:
                 conn.close()
@@ -595,21 +661,22 @@ if USE_POSTGRES:
                 pass
             return
 
-        # Roll back any lingering transaction so the next caller sees a clean conn
         try:
             conn.rollback()
         except Exception:
             pass
 
-        # Return to pool
         if connection_pool is not None:
             try:
                 connection_pool.putconn(conn)
+                try:
+                    conn._pool_returned = True
+                except Exception:
+                    pass
                 return
             except Exception:
                 pass
 
-        # Fallback: close directly
         try:
             conn.close()
         except Exception:
@@ -623,7 +690,7 @@ if USE_POSTGRES:
 
 else:
     # ==================================================================
-    # SQLite (local development) — unchanged from before
+    # SQLite (local development) — unchanged
     # ==================================================================
     print("Using SQLite (local)")
 

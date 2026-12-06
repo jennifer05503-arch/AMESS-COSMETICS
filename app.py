@@ -479,6 +479,125 @@ def update_job_progress(job_id, **kwargs):
 
 init_import_jobs_table()
 
+# ===================== CLAIMS TABLE SAFETY MIGRATION =====================
+def _ensure_claims_schema():
+    """Guarantee the `claims` table exists and has every column the code
+    references. Adds missing columns (e.g. `product_name`) that a previous
+    deploy's CREATE TABLE didn't include.
+
+    Without this, `/api/sync/all` 500s with:
+        column "product_name" does not exist
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        # Detect backend (self-contained — doesn't rely on _pg_backend)
+        is_pg = False
+        try:
+            cur.execute("SELECT version()")
+            row = cur.fetchone()
+            if row and 'PostgreSQL' in str(row[0]):
+                is_pg = True
+        except Exception:
+            pass
+
+        # 1. Safe CREATE with full expected schema
+        try:
+            if is_pg:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS claims (
+                        id SERIAL PRIMARY KEY,
+                        product_id INTEGER,
+                        batch_id INTEGER,
+                        product_name TEXT,
+                        brand TEXT,
+                        category TEXT,
+                        issue_type TEXT,
+                        description TEXT,
+                        quantity INTEGER DEFAULT 0,
+                        remaining_good INTEGER DEFAULT 0,
+                        status TEXT DEFAULT 'active',
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            else:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS claims (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        product_id INTEGER,
+                        batch_id INTEGER,
+                        product_name TEXT,
+                        brand TEXT,
+                        category TEXT,
+                        issue_type TEXT,
+                        description TEXT,
+                        quantity INTEGER DEFAULT 0,
+                        remaining_good INTEGER DEFAULT 0,
+                        status TEXT DEFAULT 'active',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            conn.commit()
+        except Exception as create_err:
+            msg = str(create_err).lower()
+            if 'pg_type' in msg or 'already exists' in msg or 'duplicate' in msg:
+                print(f"✅ claims already exists (race): {create_err}")
+                try: conn.rollback()
+                except Exception: pass
+            else:
+                raise
+
+        # 2. Add any missing columns
+        expected_cols = [
+            ('product_id',     'INTEGER'),
+            ('batch_id',       'INTEGER'),
+            ('product_name',   'TEXT'),
+            ('brand',          'TEXT'),
+            ('category',       'TEXT'),
+            ('issue_type',     'TEXT'),
+            ('description',    'TEXT'),
+            ('quantity',       'INTEGER DEFAULT 0'),
+            ('remaining_good', 'INTEGER DEFAULT 0'),
+            ('status',         "TEXT DEFAULT 'active'"),
+        ]
+
+        if is_pg:
+            added = []
+            for col, typ in expected_cols:
+                try:
+                    cur.execute(f"ALTER TABLE claims ADD COLUMN IF NOT EXISTS {col} {typ}")
+                    added.append(col)
+                except Exception as alter_err:
+                    msg = str(alter_err).lower()
+                    if 'already exists' in msg or 'duplicate' in msg:
+                        pass
+                    else:
+                        print(f"⚠️ ALTER claims.{col}: {alter_err}")
+            conn.commit()
+            if added:
+                print(f"✅ claims columns verified: {', '.join(added)}")
+        else:
+            # SQLite doesn't support ADD COLUMN IF NOT EXISTS — try each
+            for col, typ in expected_cols:
+                try:
+                    cur.execute(f"ALTER TABLE claims ADD COLUMN {col} {typ}")
+                except Exception:
+                    pass  # column already exists
+            conn.commit()
+
+        print("✅ claims schema ensured")
+    except Exception as e:
+        print(f"⚠️ _ensure_claims_schema: {e}")
+        try: conn.rollback()
+        except Exception: pass
+    finally:
+        try: conn.close()
+        except Exception: pass
+
+_ensure_claims_schema()
+
 # ---------- LICENSE FUNCTIONS ----------
 def load_license_data():
     try:

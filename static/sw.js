@@ -14,7 +14,7 @@
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v115';
+const CACHE_NAME = 'oxsmart-v117';
 
 const PRECACHE_ASSETS = [
   '/static/css/style.css',
@@ -182,10 +182,23 @@ self.addEventListener('fetch', event => {
 });
 
 
-// ===== MESSAGE HANDLER – cache pages on demand =====
-// base.html sends type 'CACHE_ALL_PAGES' (older code may send 'CACHE_PAGES')
+// ===== MESSAGE HANDLER – cache pages on demand + update control =====
+// base.html sends type 'CACHE_ALL_PAGES' (older code may send 'CACHE_PAGES').
+// The update flow sends type 'SKIP_WAITING' to force this waiting SW to
+// activate immediately so the client can reload onto the new version.
 self.addEventListener('message', event => {
   const type = event.data && event.data.type;
+
+  /* ===== UPDATE FLOW =====
+     Called from base.html when the user clicks "Update now".
+     skipWaiting() makes this worker the active one right away; the page's
+     controllerchange listener then triggers a single reload onto the new
+     version. No other message types are affected. */
+  if (type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+
   if (type !== 'CACHE_PAGES' && type !== 'CACHE_ALL_PAGES') return;
 
   const urls = event.data.urls || [];

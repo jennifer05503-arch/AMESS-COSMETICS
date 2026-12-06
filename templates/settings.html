@@ -642,14 +642,26 @@
             if (data.success) {
                 status.textContent = T.save_ok;
                 status.className = 'text-sm text-green-500';
-                applyTheme(settings.theme);
+
+                /* LIVE_APPLY — flip theme / font / currency immediately, no reload.
+                   This bypasses the SW cache entirely: the current page just
+                   reflects the new values in place. */
+                if (typeof window.applyAppSettings === 'function') {
+                    window.applyAppSettings(settings);
+                } else {
+                    applyTheme(settings.theme);
+                }
 
                 try {
                     localStorage.setItem('ox_app_settings', JSON.stringify(settings));
                     localStorage.setItem('ox_app_lang', settings.language);
                 } catch (e) {}
 
-                setTimeout(function () { window.location.reload(); }, 1000);
+                /* No reload — theme is already applied. Fade the status out
+                   after 2s so the page doesn't sit with "Saved ✓" forever. */
+                setTimeout(function () {
+                    status.classList.add('hidden');
+                }, 2000);
             } else {
                 status.textContent = '❌ ' + (data.error || T.save_fail);
                 status.className = 'text-sm text-red-500';
@@ -798,9 +810,40 @@
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (res) {
             if (!res.ok || !res.j.success) throw new Error((res.j && res.j.error) || 'Save failed');
-            say('Saved ✓ — reloading…');
+
+            /* APPLY_LIVE_CAT_LABELS — update the sidebar label + CAT_LABELS map
+               immediately, so even BEFORE the reload the visible text is correct. */
+            try {
+                window.CAT_LABELS = window.CAT_LABELS || {};
+                window.CAT_LABELS.al = c1;
+                window.CAT_LABELS.sl = c2;
+                document.documentElement.setAttribute('data-cat-al', c1);
+                document.documentElement.setAttribute('data-cat-sl', c2);
+
+                /* Sidebar Category-2 dropdown label uses .dropdown-toggle span text.
+                   Find the first .dropdown-toggle in the sidebar and swap its label
+                   text (after the icon). Falls back silently if not found. */
+                var toggle = document.querySelector('#sidebar .dropdown-toggle');
+                if (toggle) {
+                    var span = toggle.querySelector('span');
+                    if (span) {
+                        /* Preserve the <i> icon, replace only the text node */
+                        var icon = span.querySelector('i');
+                        var iconHtml = icon ? icon.outerHTML : '';
+                        span.innerHTML = iconHtml + ' ' + c2.replace(/[<>&]/g, '');
+                    }
+                }
+            } catch (e) {}
+
+            say('Saved ✓ — refreshing…');
             try { Notifications.success('Shop settings saved', 'Category names and receipt details updated.'); } catch (e) {}
-            setTimeout(function () { window.location.reload(); }, 700);
+
+            /* Fast reload with cache-buster so SW fetches fresh HTML
+               (categories are rendered server-side into the sidebar, so a
+               reload IS required — but it's forced to bypass the SW cache). */
+            setTimeout(function () {
+                window.location.href = window.location.pathname + '?_t=' + Date.now();
+            }, 500);
         })
         .catch(function (err) {
             btn.disabled = false;
