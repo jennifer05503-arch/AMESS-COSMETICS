@@ -139,8 +139,8 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js?v=117')
-                .then(() => console.log('✅ Service Worker registered (v117)'))
+            navigator.serviceWorker.register('/sw.js?v=118')
+                .then(() => console.log('✅ Service Worker registered (v118)'))
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
     </script>
@@ -445,6 +445,14 @@
             window.CAT_LABELS = { al: al, sl: sl, alSing: sing(al), slSing: sing(sl) };
         })();
     </script>
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         CAT LABELS REWRITER — rewrites "Accessories/Screens" -> custom
+         names on every page (server-rendered AND dynamically added).
+         Reads window.CAT_LABELS which was set by the block above.
+         Opt out with data-no-cat-swap on any element.
+         ═══════════════════════════════════════════════════════════════ -->
+    <script src="{{ url_for('static', filename='js/cat_labels.js') }}"></script>
 
     <style>
         body { opacity: 0; transition: opacity 0.15s ease-out; }

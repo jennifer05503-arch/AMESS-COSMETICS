@@ -51,10 +51,16 @@
         <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
             <i class="fas fa-cube text-indigo-500"></i> {{ t('settings.app_info') }}
         </h3>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 text-sm">
             <div class="bg-gray-50 rounded-xl p-3">
                 <span class="text-gray-500 text-xs">{{ t('settings.app_version') }}</span>
                 <div class="font-semibold text-gray-800 mt-0.5">{{ app_version }}</div>
+            </div>
+            <div class="bg-gray-50 rounded-xl p-3">
+                <span class="text-gray-500 text-xs">SW version</span>
+                <div class="font-semibold text-gray-800 mt-0.5 flex items-center gap-1.5 flex-wrap" id="swVersionDisplay">
+                    <span style="color:#A89B7B;">—</span>
+                </div>
             </div>
             <div class="bg-gray-50 rounded-xl p-3">
                 <span class="text-gray-500 text-xs">{{ t('settings.app_env') }}</span>
@@ -693,6 +699,50 @@
         renderOnline();
         window.addEventListener('online',  renderOnline);
         window.addEventListener('offline', renderOnline);
+    })();
+
+    /* ============================================================
+       FILL_SW_VERSION — show the Service Worker version currently
+       controlling the page. Reads it from the SW scriptURL
+       (e.g. /sw.js?v=117). If a new SW is waiting, appends
+       "(update ready)" in gold so users see the pending state.
+       ============================================================ */
+    (function fillSWVersion() {
+        var el = document.getElementById('swVersionDisplay');
+        if (!el) return;
+
+        if (!('serviceWorker' in navigator)) {
+            el.innerHTML = '<span style="color:#8A7D5E;">Not supported</span>';
+            return;
+        }
+
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+            if (!reg) {
+                el.innerHTML = '<span style="color:#8A7D5E;">Not registered</span>';
+                return;
+            }
+
+            var worker = reg.active || reg.waiting || reg.installing;
+            if (!worker) {
+                el.innerHTML = '<span style="color:#8A7D5E;">Pending…</span>';
+                return;
+            }
+
+            var url = worker.scriptURL || '';
+            var m = url.match(/[?&]v=([^&]+)/);
+            var ver = m ? ('v' + m[1]) : 'active';
+
+            if (reg.waiting) {
+                el.innerHTML =
+                    '<span style="color:#C8A24A;font-weight:700;">' + ver + '</span>' +
+                    '<span style="color:#A8997A;font-size:0.7rem;font-weight:500;">(update ready)</span>';
+            } else {
+                el.innerHTML = '<span style="color:#3E9B6A;font-weight:700;">' + ver + '</span>';
+            }
+        }).catch(function (err) {
+            console.error('[fillSWVersion]', err);
+            el.innerHTML = '<span style="color:#D64545;">Error</span>';
+        });
     })();
 
     loadSettings();
