@@ -155,7 +155,7 @@
         </div>
 
         <!-- ===== LOW STOCK ===== -->
-        {% if current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
+        {% if current_user and (current_user.role == 'admin' or (current_user.username|default(''))|lower == 'oxbee') %}
 <div class="mb-6 pb-6 border-b border-gray-100">
             <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
                 <i class="fas fa-exclamation-triangle text-amber-500"></i> {{ t('settings.section.low_stock') }}
@@ -173,7 +173,7 @@
                            value="10">
                 </div>
                 <div class="md:col-span-2 flex flex-wrap gap-2">
-                    <!-- SAFE JINJA REPLACE FIX FOR t(..., n=X) -->
+                    <!-- SAFE JINJA REPLACE FIX -->
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
                             data-value="2">{{ t('settings.low_stock.preset')|replace('{n}', '2') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
@@ -190,7 +190,7 @@
 {% endif %}
 
         <!-- ===== CURRENCY ===== -->
-        {% if current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
+        {% if current_user and (current_user.role == 'admin' or (current_user.username|default(''))|lower == 'oxbee') %}
 <div class="mb-6 pb-6 border-b border-gray-100">
             <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
                 <i class="fas fa-money-bill-wave text-amber-500"></i> {{ t('settings.section.currency') }}
@@ -267,7 +267,7 @@
         </div>
 
         <!-- ===== SESSION INFO ===== -->
-        {% if current_user and (current_user.role == 'admin' or current_user.username.lower() == 'oxbee') %}
+        {% if current_user and (current_user.role == 'admin' or (current_user.username|default(''))|lower == 'oxbee') %}
 <div class="mb-2">
             <h3 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
                 <i class="fas fa-info-circle text-blue-500"></i> {{ t('settings.section.session') }}
