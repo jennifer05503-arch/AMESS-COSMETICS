@@ -2,6 +2,7 @@ import os
 import re
 import sqlite3
 import time
+import threading
 import datetime
 from contextlib import contextmanager
 
@@ -30,41 +31,21 @@ AUTH_DB_PATH = os.path.join(DB_DIR, "auth.db")
 DATABASE_URL = os.getenv("DATABASE_URL")
 USE_POSTGRES = DATABASE_URL is not None and psycopg2 is not None
 
-# ---------- Connection Pool (for PostgreSQL) ----------
+# ==================================================================
+# Connection pool — RESILIENCE FIX
+# ==================================================================
 connection_pool = None
 MAX_RETRIES = 3
-RETRY_DELAY = 1  # seconds
+RETRY_DELAY = 1                          # seconds, only used for direct connects
+_pool_initialized = False                # suppress repeated "pool created" spam
+_schema_verified = False                 # only check CREATE TABLE once per process
+_pool_lock = threading.Lock()            # serialise pool rebuilds
+_schema_lock = threading.Lock()          # serialise schema creation
+
 
 # ==================================================================
-# SQLite placeholder & syntax shim
-# ------------------------------------------------------------------
-# The services layer was originally written for Postgres and uses
-#     %s          (positional placeholders)
-#     :name       (named placeholders)
-#     ::type      (type casts — ::date, ::numeric(10,2), ::text[], ...)
-# SQLite understands only ? and has no :: cast operator.
-#
-# Rather than editing every service file, we wrap the SQLite
-# connection + cursor so anything Postgres-flavored in the SQL string
-# is rewritten before hitting the driver.
-#
-# The Postgres path is untouched — the shim is only applied in the
-# SQLite branch of get_connection() / get_auth_connection().
-#
-# Known limitation: a literal '%s', ':name', or '::type' inside a SQL
-# string literal (rare) would also be rewritten. If you ever need
-# that, write the query with ? directly.
+# SQLite placeholder & syntax shim (unchanged)
 # ==================================================================
-
-# ------------------------------------------------------------------
-# SQLite TIMESTAMP -> datetime conversion
-# ------------------------------------------------------------------
-# On Postgres, TIMESTAMP columns come back as datetime objects that
-# have .isoformat(). SQLite stores them as TEXT and returns strings.
-# Register a converter so both backends return datetime objects,
-# matching Postgres behavior. Fixes "'str' object has no attribute
-# 'isoformat'" in api_sync_all and any future service code.
-# ------------------------------------------------------------------
 def _sqlite_timestamp_converter(raw):
     s = raw.decode('utf-8') if isinstance(raw, (bytes, bytearray)) else str(raw)
     if not s:
@@ -72,11 +53,10 @@ def _sqlite_timestamp_converter(raw):
     try:
         return datetime.datetime.fromisoformat(s)
     except ValueError:
-        # Fallback for legacy formats with a space separator and no TZ
         try:
             return datetime.datetime.strptime(s[:19], '%Y-%m-%d %H:%M:%S')
         except ValueError:
-            return s  # give up, return the raw string
+            return s
 
 
 sqlite3.register_converter("TIMESTAMP", _sqlite_timestamp_converter)
@@ -87,91 +67,53 @@ sqlite3.register_converter("DATE",      _sqlite_timestamp_converter)
 _PARAM_RE = re.compile(r'%s')
 _NAMED_RE = re.compile(r'(?<![:%\w]):([a-zA-Z_][a-zA-Z0-9_]*)')
 _CAST_RE  = re.compile(
-    r'::[a-zA-Z_][a-zA-Z0-9_]*'              # ::text, ::date, ::numeric
-    r'(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?'  # (50) or (10,2)
-    r'(?:\s*\[\s*\])?'                        # [] for array types
+    r'::[a-zA-Z_][a-zA-Z0-9_]*'
+    r'(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?'
+    r'(?:\s*\[\s*\])?'
 )
 
 
 def _rewrite(sql, params):
-    """
-    Rewrite Postgres-flavored SQL for SQLite.
-
-      1) strip ::type casts        (::date, ::numeric(10,2), ::text[])
-      2) %s     -> ?               (positional, tuple/list params)
-      3) :name  -> ?               (named, dict params -> ordered list)
-
-    Returns (sql, params).
-    """
     if not isinstance(sql, str):
         return sql, params
-
-    # 1) Strip Postgres casts first — they have no SQLite equivalent
     sql = _CAST_RE.sub('', sql)
-
-    # 2) Named-placeholder style: dict params
     if isinstance(params, dict):
         order = []
-
         def repl(m):
             order.append(m.group(1))
             return '?'
-
         sql = _NAMED_RE.sub(repl, sql)
         try:
             new_params = [params[n] for n in order]
         except KeyError:
-            # Caller passed a dict missing a key. Let sqlite raise a
-            # clearer error by passing the original params through.
             return sql, params
         return sql, new_params
-
-    # 3) Positional style (default)
     sql = _PARAM_RE.sub('?', sql)
     return sql, params
 
 
-# ------------------------------------------------------------------
-# Postgres SQL aggregate shims for SQLite
-# ------------------------------------------------------------------
-# Register SQLite emulations of Postgres-only aggregates so service
-# queries written for Postgres don't crash on the local SQLite DB.
-#
-# Emulated:
-#   array_agg(x)      -> comma-joined string of non-NULL x values
-#   string_agg(x)     -> same (2-arg form still works via comma fallback)
-#   json_agg(x)       -> JSON array string of non-NULL x values
-# ------------------------------------------------------------------
-
 class _ArrayAgg:
-    """Emulates Postgres array_agg with a comma-joined string."""
     def __init__(self):
         self.items = []
-
     def step(self, value):
         if value is not None:
             self.items.append(value)
-
     def finalize(self):
         return ','.join(str(x) for x in self.items)
 
 
 class _JsonAgg:
-    """Emulates Postgres json_agg with a JSON array string."""
     def __init__(self):
         self.items = []
-
     def step(self, value):
         if value is not None:
             self.items.append(value)
-
     def finalize(self):
         import json
         return json.dumps(self.items)
 
 
 def _register_sqlite_functions(conn):
-    """Register SQLite implementations of Postgres-only aggregates."""
     try:
         conn.create_aggregate('array_agg',  1, _ArrayAgg)
         conn.create_aggregate('json_agg',   1, _JsonAgg)
@@ -181,74 +123,53 @@ def _register_sqlite_functions(conn):
 
 
 class _SQLiteShimCursor:
-    """Wraps sqlite3.Cursor to rewrite Postgres-isms -> SQLite."""
-
     def __init__(self, cursor):
         self._cursor = cursor
-
     def execute(self, sql, params=None):
         sql, params = _rewrite(sql, params)
         if params is None:
             return self._cursor.execute(sql)
         return self._cursor.execute(sql, params)
-
     def executemany(self, sql, seq_of_params):
         if isinstance(sql, str):
             sql = _CAST_RE.sub('', sql)
             sql = _PARAM_RE.sub('?', sql)
         return self._cursor.executemany(sql, seq_of_params)
-
     def executescript(self, sql):
         return self._cursor.executescript(sql)
-
     def __getattr__(self, name):
-        # fetchone / fetchall / fetchmany / rowcount / lastrowid / description ...
         return getattr(self._cursor, name)
-
     def __iter__(self):
         return iter(self._cursor)
 
 
 class _SQLiteShimConnection:
-    """Wraps sqlite3.Connection so .cursor() and .execute() both shim."""
-
     def __init__(self, conn):
         self._conn = conn
-
     def cursor(self):
         return _SQLiteShimCursor(self._conn.cursor())
-
     def execute(self, sql, params=None):
         sql, params = _rewrite(sql, params)
         if params is None:
             return self._conn.execute(sql)
         return self._conn.execute(sql, params)
-
     def executemany(self, sql, seq_of_params):
         if isinstance(sql, str):
             sql = _CAST_RE.sub('', sql)
             sql = _PARAM_RE.sub('?', sql)
         return self._conn.executemany(sql, seq_of_params)
-
     def executescript(self, sql):
         return self._conn.executescript(sql)
-
     def commit(self):
         return self._conn.commit()
-
     def rollback(self):
         return self._conn.rollback()
-
     def close(self):
         return self._conn.close()
-
     def __getattr__(self, name):
-        # row_factory, in_transaction, isolation_level, etc.
         return getattr(self._conn, name)
-
     def __enter__(self):
         return self
-
     def __exit__(self, exc_type, exc, tb):
         return self._conn.__exit__(exc_type, exc, tb)
 
@@ -256,14 +177,12 @@ class _SQLiteShimConnection:
 if USE_POSTGRES:
     print("Using PostgreSQL (Supabase) with connection pooling")
 
-    # Ensure SSL is required
     if "sslmode" not in DATABASE_URL:
         if "?" in DATABASE_URL:
             DATABASE_URL += "&sslmode=require"
         else:
             DATABASE_URL += "?sslmode=require"
 
-    # Add timeout and keepalive parameters
     if "connect_timeout" not in DATABASE_URL:
         DATABASE_URL += "&connect_timeout=10"
 
@@ -375,7 +294,6 @@ if USE_POSTGRES:
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- ---------- Auth-adjacent tables (mirrors SQLite AUTH_SCHEMA) ----------
     CREATE TABLE IF NOT EXISTS user_logs (
         id SERIAL PRIMARY KEY,
         user_id INTEGER,
@@ -393,7 +311,6 @@ if USE_POSTGRES:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Indexes
     CREATE INDEX IF NOT EXISTS idx_purchase_batches_product_id ON purchase_batches(product_id);
     CREATE INDEX IF NOT EXISTS idx_purchase_batches_remaining ON purchase_batches(remaining_quantity);
     CREATE INDEX IF NOT EXISTS idx_sales_items_sale_id ON sales_items(sale_id);
@@ -441,7 +358,6 @@ if USE_POSTGRES:
         "ALTER TABLE sales_items ADD COLUMN IF NOT EXISTS unit_id INTEGER",
         "ALTER TABLE sales_items ADD COLUMN IF NOT EXISTS unit_quantity REAL",
         "CREATE TABLE IF NOT EXISTS product_units (id SERIAL PRIMARY KEY, product_id INTEGER, unit_name TEXT, conversion_factor REAL, selling_price REAL)",
-        # ---------- Auth-adjacent migrations ----------
         "CREATE TABLE IF NOT EXISTS user_logs (id SERIAL PRIMARY KEY, user_id INTEGER, username TEXT, action TEXT, ip_address TEXT, user_agent TEXT, timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS user_settings (id SERIAL PRIMARY KEY, user_id INTEGER UNIQUE, settings_json TEXT, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP)",
         "CREATE INDEX IF NOT EXISTS idx_purchase_batches_product_id ON purchase_batches(product_id)",
@@ -454,48 +370,58 @@ if USE_POSTGRES:
         "CREATE INDEX IF NOT EXISTS idx_user_logs_timestamp ON user_logs(timestamp)",
     ]
 
+    # ------------------------------------------------------------------
+    # POOL_INIT — small pool, no spam, aggressive keepalives
+    # ------------------------------------------------------------------
     def init_pool():
-        """Initialize or reinitialize the connection pool"""
-        global connection_pool
-        if connection_pool is not None:
+        global connection_pool, _pool_initialized
+        with _pool_lock:
+            if connection_pool is not None:
+                try:
+                    connection_pool.closeall()
+                except Exception:
+                    pass
+                connection_pool = None
+
             try:
-                connection_pool.closeall()
-            except Exception:
-                pass
-            connection_pool = None
+                # min=2 keeps idle connections low (Supabase free tier has
+                # limited pooler slots). max=8 handles concurrent API calls.
+                connection_pool = pool.ThreadedConnectionPool(
+                    2,
+                    8,
+                    DATABASE_URL,
+                    keepalives=1,
+                    keepalives_idle=20,       # faster than default 30
+                    keepalives_interval=10,
+                    keepalives_count=3,       # fewer misses before declaring dead
+                    connect_timeout=10,
+                    sslmode='require',
+                    options='-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000',
+                    application_name='amess-pos',
+                )
+                # Verify pool works
+                test_conn = connection_pool.getconn()
+                try:
+                    cursor = test_conn.cursor()
+                    cursor.execute("SELECT 1")
+                    cursor.fetchone()
+                    cursor.close()
+                finally:
+                    connection_pool.putconn(test_conn)
 
-        try:
-            # POOL_SIZE_FIX_V1 — SimpleConnectionPool creates EXACTLY minconn
-            # connections and never grows. Dashboard fires ~6 parallel API
-            # calls, so min=2 was causing constant 'pool exhausted' →
-            # init_pool rebuilds → schema re-init. Bumped to 8.
-            connection_pool = pool.ThreadedConnectionPool(
-                5,                     # min connections (created eagerly)
-                20, # max connections
-                DATABASE_URL,
-                keepalives=1,
-                keepalives_idle=30,
-                keepalives_interval=10,
-                keepalives_count=5,
-                connect_timeout=10,
-                sslmode='require',
-                options='-c statement_timeout=30000'
-            )
-            # Test the pool
-            test_conn = connection_pool.getconn()
-            cursor = test_conn.cursor()
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
-            connection_pool.putconn(test_conn)
-            print("PostgreSQL connection pool created successfully")
-            return True
-        except Exception as e:
-            print(f"Failed to create connection pool: {e}")
-            connection_pool = None
-            return False
+                if not _pool_initialized:
+                    print("PostgreSQL connection pool created successfully")
+                    _pool_initialized = True
+                return True
+            except Exception as e:
+                print(f"Failed to create connection pool: {e}")
+                connection_pool = None
+                return False
 
+    # ------------------------------------------------------------------
+    # GET_CONNECTION — fast pre-ping, no pool rebuild on dead conns
+    # ------------------------------------------------------------------
     def get_connection():
-        """Get a connection from the pool with retries and fallback"""
         global connection_pool
 
         if connection_pool is None:
@@ -504,25 +430,62 @@ if USE_POSTGRES:
                 return get_direct_connection()
 
         for attempt in range(MAX_RETRIES):
+            conn = None
+
+            # Step 1: get a connection from the pool
             try:
                 conn = connection_pool.getconn()
+            except pool.PoolError as e:
+                # Pool exhausted (all max in use) — wait briefly, then retry
+                print(f"Pool exhausted (attempt {attempt+1}/{MAX_RETRIES}): {e}")
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                return get_direct_connection()
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+                # Pool can't produce a connection — try rebuilding once
+                print(f"Pool connect error (attempt {attempt+1}/{MAX_RETRIES}): {e}")
+                if attempt == 0:
+                    init_pool()
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(0.5)
+                    continue
+                return get_direct_connection()
+
+            # Step 2: pre-ping — is this specific connection alive?
+            try:
+                if getattr(conn, 'closed', 0) != 0:
+                    connection_pool.putconn(conn, close=True)
+                    continue
+
                 cursor = conn.cursor()
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
+                cursor.close()
                 return conn
-            except Exception as e:
-                print(f"Error getting connection from pool (attempt {attempt+1}/{MAX_RETRIES}): {e}")
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(RETRY_DELAY * (attempt + 1))
-                    init_pool()
-                else:
-                    print("Pool exhausted, falling back to direct connection")
-                    return get_direct_connection()
 
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                # Dead connection — discard JUST this one, don't rebuild pool
+                try:
+                    connection_pool.putconn(conn, close=True)
+                except Exception:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                # Loop tries the next connection from the pool (usually alive)
+                continue
+
+        # All retries exhausted
+        print("Pool failed after retries, using direct connection")
         return get_direct_connection()
 
+    # ------------------------------------------------------------------
+    # GET_DIRECT_CONNECTION — schema check only once per process
+    # ------------------------------------------------------------------
     def get_direct_connection():
-        """Create a direct connection (no pooling) with retries"""
+        global _schema_verified
+
         for attempt in range(MAX_RETRIES):
             try:
                 conn = psycopg2.connect(
@@ -530,24 +493,37 @@ if USE_POSTGRES:
                     sslmode='require',
                     connect_timeout=10,
                     keepalives=1,
-                    keepalives_idle=30,
+                    keepalives_idle=20,
                     keepalives_interval=10,
-                    keepalives_count=5
+                    keepalives_count=3,
+                    application_name='amess-pos-direct',
                 )
-                cursor = conn.cursor()
-                cursor.execute("SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'products')")
-                tables_exist = cursor.fetchone()[0]
-                if not tables_exist:
-                    print("Creating database schema...")
-                    cursor.execute(SCHEMA)
-                    for migration in POSTGRES_MIGRATIONS:
-                        try:
-                            cursor.execute(migration)
-                        except Exception as e:
-                            print(f"Migration warning: {e}")
-                    conn.commit()
-                    print("Database schema created successfully")
+
+                # Schema check only on first direct connect (avoid re-running)
+                if not _schema_verified:
+                    with _schema_lock:
+                        if not _schema_verified:
+                            cursor = conn.cursor()
+                            cursor.execute(
+                                "SELECT EXISTS (SELECT FROM information_schema.tables "
+                                "WHERE table_name = 'products')"
+                            )
+                            tables_exist = cursor.fetchone()[0]
+                            if not tables_exist:
+                                print("Creating database schema...")
+                                cursor.execute(SCHEMA)
+                                for migration in POSTGRES_MIGRATIONS:
+                                    try:
+                                        cursor.execute(migration)
+                                    except Exception as e:
+                                        print(f"Migration warning: {e}")
+                                conn.commit()
+                                print("Database schema created successfully")
+                            cursor.close()
+                            _schema_verified = True
+
                 return conn
+
             except Exception as e:
                 print(f"Direct connection attempt {attempt+1} failed: {e}")
                 if attempt < MAX_RETRIES - 1:
@@ -555,45 +531,52 @@ if USE_POSTGRES:
                 else:
                     raise
 
+    # ------------------------------------------------------------------
+    # RETURN_CONNECTION — cleanly handle closed connections
+    # ------------------------------------------------------------------
     def return_connection(conn):
-        """POOL_RETURN_FIX_V1 — always return to pool, rollback if needed."""
         global connection_pool
         if conn is None:
             return
-        # Roll back any open transaction so the connection is clean.
+
+        # Already closed? Just make sure the OS releases it
+        if getattr(conn, 'closed', 0) != 0:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return
+
+        # Roll back any lingering transaction so the next caller sees a clean conn
         try:
-            if getattr(conn, 'closed', 0) == 0:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
+            conn.rollback()
         except Exception:
             pass
-        # Primary path: return to pool.
+
+        # Return to pool
         if connection_pool is not None:
             try:
                 connection_pool.putconn(conn)
                 return
             except Exception:
                 pass
-        # Fallback: close it.
+
+        # Fallback: close directly
         try:
             conn.close()
         except Exception:
             pass
 
-    # ---------- AUTH CONNECTION (Postgres) ----------
-    # On Postgres everything lives in one database, so "auth" is the same pool.
     def get_auth_connection():
-        """Return a connection that can query users / user_logs / user_settings."""
         return get_connection()
 
     def return_auth_connection(conn):
-        """Return an auth connection to the pool (same as regular connection)."""
         return_connection(conn)
 
 else:
-    # ---------- SQLite (local development) ----------
+    # ==================================================================
+    # SQLite (local development) — unchanged from before
+    # ==================================================================
     print("Using SQLite (local)")
 
     SCHEMA = """
@@ -695,7 +678,6 @@ else:
         FOREIGN KEY (product_id) REFERENCES products(id)
     );
 
-    -- Indexes for SQLite
     CREATE INDEX IF NOT EXISTS idx_purchase_batches_product_id ON purchase_batches(product_id);
     CREATE INDEX IF NOT EXISTS idx_sales_items_sale_id ON sales_items(sale_id);
     CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(date);
@@ -703,7 +685,6 @@ else:
     CREATE INDEX IF NOT EXISTS idx_sales_user_id ON sales(user_id);
     """
 
-    # ---------- AUTH DB (separate file: auth.db) ----------
     AUTH_SCHEMA = """
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -736,11 +717,6 @@ else:
     """
 
     def get_connection():
-        """Get SQLite connection to retail.db with proper settings.
-        Returns a shimmed connection that auto-translates %s / :name / ::type,
-        registers Postgres aggregate function shims, and converts
-        TIMESTAMP columns to Python datetime objects.
-        """
         conn = sqlite3.connect(
             DB_PATH,
             detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
@@ -752,7 +728,6 @@ else:
         conn.execute("PRAGMA busy_timeout = 30000")
         cursor.executescript(SCHEMA)
 
-        # Safe migrations (each one silently skipped if column already exists)
         try: cursor.execute("ALTER TABLE products ADD COLUMN category TEXT")
         except Exception: pass
         try: cursor.execute("ALTER TABLE products ADD COLUMN discount REAL DEFAULT 0")
@@ -836,7 +811,6 @@ else:
             """)
         except Exception: pass
 
-        # Indexes
         try: cursor.execute("CREATE INDEX IF NOT EXISTS idx_purchase_batches_product_id ON purchase_batches(product_id)")
         except Exception: pass
         try: cursor.execute("CREATE INDEX IF NOT EXISTS idx_sales_items_sale_id ON sales_items(sale_id)")
@@ -851,11 +825,7 @@ else:
         except Exception: pass
 
         conn.commit()
-
-        # Ensure auth.db exists and its schema is applied (side effect of get_connection)
         _ensure_auth_db()
-
-        # Wrap in shim so services using %s / :name / ::type keep working.
         return _SQLiteShimConnection(conn)
 
     def return_connection(conn):
@@ -865,9 +835,7 @@ else:
             except Exception:
                 pass
 
-    # ---------- AUTH CONNECTION (SQLite) ----------
     def _ensure_auth_db():
-        """Create auth.db and its schema if not present. Safe to call repeatedly."""
         try:
             auth_conn = sqlite3.connect(AUTH_DB_PATH)
             auth_conn.executescript(AUTH_SCHEMA)
@@ -877,11 +845,6 @@ else:
             print(f"⚠️ Could not initialize auth.db: {e}")
 
     def get_auth_connection():
-        """Return a shimmed connection to auth.db (users, user_logs, user_settings).
-        %s / :name / ::type are auto-translated to SQLite-friendly SQL,
-        Postgres aggregates are registered, and TIMESTAMP columns return
-        Python datetime objects.
-        """
         conn = sqlite3.connect(
             AUTH_DB_PATH,
             detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
@@ -902,15 +865,15 @@ else:
                 pass
 
 
-# ---------- Helper function to get parameter style ----------
+# ---------- Helper ----------
 def get_param_style(cursor):
     if hasattr(cursor, 'connection'):
         if hasattr(cursor.connection, 'psycopg2_version'):
-            return "%s"  # PostgreSQL
-    return "?"  # SQLite
+            return "%s"
+    return "?"
 
 
-# ---------- Context manager for automatic connection handling ----------
+# ---------- Context manager ----------
 @contextmanager
 def get_db_connection():
     conn = get_connection()
@@ -924,7 +887,7 @@ def get_db_connection():
         return_connection(conn)
 
 
-# ---------- Health check function ----------
+# ---------- Health check ----------
 def check_database_health():
     try:
         conn = get_connection()
@@ -938,9 +901,9 @@ def check_database_health():
         return False
 
 
-# ---------- Close all connections (for shutdown) ----------
+# ---------- Shutdown ----------
 def close_all_connections():
-    global connection_pool
+    global connection_pool, _pool_initialized
     if connection_pool:
         try:
             connection_pool.closeall()
@@ -949,3 +912,4 @@ def close_all_connections():
             print(f"Error closing connection pool: {e}")
         finally:
             connection_pool = None
+            _pool_initialized = False

@@ -5,8 +5,10 @@ User settings service.
 - Creates user_settings table on first run (SQLite + PostgreSQL aware).
 - Adds new columns idempotently to existing tables.
 - Supports: low_stock_threshold, font_size, font_family.
+- Caches get_app_settings() for 60s to cut DB round-trips.
 """
 
+import time as _time
 from database.db import get_connection
 
 
@@ -47,20 +49,48 @@ APP_SETTINGS_COLUMNS = [
     'receipt_dev_name', 'receipt_dev_contact', 'receipt_thank_you', 'receipt_footer',
 ]
 
+# ── AMESS Cosmetics defaults ──
+# Empty phone/email/dev_contact so the receipt builder skips those lines
+# until the admin fills in the real AMESS details on /settings.
 APP_SETTINGS_DEFAULTS = {
     'accessory_label':        'Accessories',
     'screen_label':           'Screens',
     'screen_category_value':  'Screen',
     'show_screen_pages':      1,
-    'receipt_shop_name':      'TOMFRIMP MOBICOM SOLUTIONS',
-    'receipt_complement':     'HOME OF COMPUTER, PHONES, AND ACCESSORIES',
-    'receipt_phone':          '0246418380',
-    'receipt_email':          'frimpongt97@gmail.com',
+    'receipt_shop_name':      'AMESS COSMETICS',
+    'receipt_complement':     'BEAUTY, SKINCARE & COSMETICS',
+    'receipt_phone':          '',
+    'receipt_email':          '',
     'receipt_dev_name':       'HUMMINGBIRD DIGITAL SOLUTIONS',
-    'receipt_dev_contact':    '0533052562 / 0201404188',
+    'receipt_dev_contact':    '',
     'receipt_thank_you':      'Thank you for shopping with us!',
     'receipt_footer':         'Come again anytime \u2764\uFE0F',
 }
+
+
+# ------------------------------------------------------------
+#  In-memory cache for get_app_settings()
+# ------------------------------------------------------------
+_settings_cache = {"data": None, "ts": 0}
+_SETTINGS_TTL_SECONDS = 60
+
+
+def get_app_settings_cached():
+    """Cached read of the single-row app settings.
+    Reduces 2-4 queries per page render to ~1 per minute."""
+    now = _time.time()
+    if _settings_cache["data"] is not None and (now - _settings_cache["ts"]) < _SETTINGS_TTL_SECONDS:
+        return _settings_cache["data"]
+    data = get_app_settings()
+    _settings_cache["data"] = data
+    _settings_cache["ts"] = now
+    return data
+
+
+def invalidate_app_settings_cache():
+    """Clear the cache — call after update_app_settings()."""
+    _settings_cache["data"] = None
+    _settings_cache["ts"] = 0
 
 
 def _app_settings_is_pg():
@@ -73,32 +103,52 @@ def _app_settings_is_pg():
 
 def init_app_settings_table():
     """Create app_settings table if missing; ensure single row exists.
-    Safe to call on every boot."""
+    Safe to call on every boot; concurrent CREATE TABLE races are benign."""
     conn = get_connection()
     cur = conn.cursor()
     try:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS app_settings (
-                id INTEGER PRIMARY KEY,
-                accessory_label TEXT,
-                screen_label TEXT,
-                screen_category_value TEXT,
-                show_screen_pages INTEGER DEFAULT 1,
-                receipt_shop_name TEXT,
-                receipt_complement TEXT,
-                receipt_phone TEXT,
-                receipt_email TEXT,
-                receipt_dev_name TEXT,
-                receipt_dev_contact TEXT,
-                receipt_thank_you TEXT,
-                receipt_footer TEXT,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+        # === Safe CREATE (multi-worker race = benign) ===
+        try:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    id INTEGER PRIMARY KEY,
+                    accessory_label TEXT,
+                    screen_label TEXT,
+                    screen_category_value TEXT,
+                    show_screen_pages INTEGER DEFAULT 1,
+                    receipt_shop_name TEXT,
+                    receipt_complement TEXT,
+                    receipt_phone TEXT,
+                    receipt_email TEXT,
+                    receipt_dev_name TEXT,
+                    receipt_dev_contact TEXT,
+                    receipt_thank_you TEXT,
+                    receipt_footer TEXT,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.commit()
+        except Exception as create_err:
+            msg = str(create_err).lower()
+            if 'pg_type' in msg or 'already exists' in msg or 'duplicate' in msg:
+                print(f"✅ app_settings already exists (race): {create_err}")
+                try: conn.rollback()
+                except Exception: pass
+            else:
+                raise
+
         # Ensure row id=1 exists
         cur.execute("SELECT COUNT(*) FROM app_settings WHERE id = 1")
         if (cur.fetchone()[0] or 0) == 0:
-            cur.execute("INSERT INTO app_settings (id) VALUES (1)")
+            try:
+                cur.execute("INSERT INTO app_settings (id) VALUES (1)")
+            except Exception as ins_err:
+                # Concurrent INSERT — another worker beat us
+                msg = str(ins_err).lower()
+                if 'duplicate' in msg or 'unique' in msg:
+                    pass
+                else:
+                    raise
         # Backfill any NULL columns with defaults
         for k, v in APP_SETTINGS_DEFAULTS.items():
             try:
@@ -163,6 +213,8 @@ def update_app_settings(updates):
         vals = list(clean.values())
         cur.execute(f"UPDATE app_settings SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = 1", vals)
         conn.commit()
+        # Bust the cache so the next read sees fresh values
+        invalidate_app_settings_cache()
         return True, list(clean.keys()), None
     except Exception as e:
         try: conn.rollback()
@@ -190,8 +242,8 @@ def _is_postgres(cur):
 def ensure_settings_table():
     """
     Idempotent:
-      1. CREATE TABLE IF NOT EXISTS user_settings
-      2. ALTER TABLE ADD COLUMN for any missing newer columns
+      1. CREATE TABLE IF NOT EXISTS user_settings (race-safe)
+      2. ALTER TABLE ADD COLUMN for any missing newer columns (race-safe)
     Works on SQLite (local dev) and PostgreSQL (Render).
     """
     conn = get_connection()
@@ -199,47 +251,55 @@ def ensure_settings_table():
     try:
         is_pg = _is_postgres(cur)
 
-        if is_pg:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS user_settings (
-                    user_id              INTEGER PRIMARY KEY,
-                    theme                VARCHAR(20)  DEFAULT 'light',
-                    currency_symbol      VARCHAR(10)  DEFAULT '₵',
-                    currency_code        VARCHAR(10)  DEFAULT 'GHS',
-                    language             VARCHAR(10)  DEFAULT 'en',
-                    date_format          VARCHAR(20)  DEFAULT 'DD/MM/YYYY',
-                    timezone             VARCHAR(50)  DEFAULT 'UTC',
-                    low_stock_threshold  INTEGER      DEFAULT 10,
-                    font_size            VARCHAR(20)  DEFAULT 'medium',
-                    font_family          VARCHAR(40)  DEFAULT 'system',
-                    updated_at           TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-        else:
-            # SQLite
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS user_settings (
-                    user_id              INTEGER PRIMARY KEY,
-                    theme                TEXT DEFAULT 'light',
-                    currency_symbol      TEXT DEFAULT '₵',
-                    currency_code        TEXT DEFAULT 'GHS',
-                    language             TEXT DEFAULT 'en',
-                    date_format          TEXT DEFAULT 'DD/MM/YYYY',
-                    timezone             TEXT DEFAULT 'UTC',
-                    low_stock_threshold  INTEGER DEFAULT 10,
-                    font_size            TEXT DEFAULT 'medium',
-                    font_family          TEXT DEFAULT 'system',
-                    updated_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-        conn.commit()
+        # === Safe CREATE (multi-worker race = benign) ===
+        try:
+            if is_pg:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS user_settings (
+                        user_id              INTEGER PRIMARY KEY,
+                        theme                VARCHAR(20)  DEFAULT 'light',
+                        currency_symbol      VARCHAR(10)  DEFAULT '₵',
+                        currency_code        VARCHAR(10)  DEFAULT 'GHS',
+                        language             VARCHAR(10)  DEFAULT 'en',
+                        date_format          VARCHAR(20)  DEFAULT 'DD/MM/YYYY',
+                        timezone             VARCHAR(50)  DEFAULT 'UTC',
+                        low_stock_threshold  INTEGER      DEFAULT 10,
+                        font_size            VARCHAR(20)  DEFAULT 'medium',
+                        font_family          VARCHAR(40)  DEFAULT 'system',
+                        updated_at           TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            else:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS user_settings (
+                        user_id              INTEGER PRIMARY KEY,
+                        theme                TEXT DEFAULT 'light',
+                        currency_symbol      TEXT DEFAULT '₵',
+                        currency_code        TEXT DEFAULT 'GHS',
+                        language             TEXT DEFAULT 'en',
+                        date_format          TEXT DEFAULT 'DD/MM/YYYY',
+                        timezone             TEXT DEFAULT 'UTC',
+                        low_stock_threshold  INTEGER DEFAULT 10,
+                        font_size            TEXT DEFAULT 'medium',
+                        font_family          TEXT DEFAULT 'system',
+                        updated_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            conn.commit()
+        except Exception as create_err:
+            msg = str(create_err).lower()
+            if 'pg_type' in msg or 'already exists' in msg or 'duplicate' in msg:
+                print(f"✅ user_settings already exists (race): {create_err}")
+                try: conn.rollback()
+                except Exception: pass
+            else:
+                raise
 
-        # Now add any missing columns (for tables that existed before this upgrade)
+        # Now add any missing columns (idempotent + race-safe)
         cols = set()
         if is_pg:
             cur.execute("""
-                SELECT column_name
-                FROM information_schema.columns
+                SELECT column_name FROM information_schema.columns
                 WHERE table_name = 'user_settings'
             """)
             cols = {r[0].lower() for r in cur.fetchall()}
@@ -255,8 +315,16 @@ def ensure_settings_table():
         added = []
         for col_name, col_type in additions:
             if col_name.lower() not in cols:
-                cur.execute(f"ALTER TABLE user_settings ADD COLUMN {col_name} {col_type}")
-                added.append(col_name)
+                try:
+                    cur.execute(f"ALTER TABLE user_settings ADD COLUMN {col_name} {col_type}")
+                    added.append(col_name)
+                except Exception as alter_err:
+                    msg = str(alter_err).lower()
+                    if 'already exists' in msg or 'duplicate' in msg:
+                        # Concurrent ALTER — column was just added by another worker
+                        pass
+                    else:
+                        print(f"⚠️ ALTER user_settings.{col_name}: {alter_err}")
         if added:
             conn.commit()
             print(f"✅ user_settings columns added: {', '.join(added)}")
