@@ -15,7 +15,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>AMESS Cosmetics POS</title>
+    <title>OxSmart POS</title>
 
     <script src="{{ url_for('static', filename='js/env.js') }}"></script>
 
@@ -119,6 +119,8 @@
 
     <link rel="manifest" href="/static/manifest.json">
     <meta name="theme-color" content="#C8A24A">
+    <meta name="application-name" content="OxSmart POS">
+    <meta name="apple-mobile-web-app-title" content="OxSmart POS">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
@@ -851,19 +853,9 @@
     </style>
 
     <!-- ============================================================
-         SYSTEM LOGO (sidebar, top bar)
+         HEADER LOGO + PROFILE CHIP (tap to edit account)
          ============================================================ -->
     <style>
-        .sidebar-logo {
-            width: 76px;
-            height: 76px;
-            object-fit: contain;
-            border-radius: 18px;
-            display: block;
-            margin: 0 auto;
-            background: rgba(255, 255, 255, 0.04);
-            box-shadow: 0 0 0 1px rgba(200, 162, 74, 0.35), 0 8px 22px rgba(0, 0, 0, 0.35);
-        }
         .topbar-brand { display: flex; align-items: center; }
         .topbar-logo {
             height: 38px;
@@ -872,10 +864,48 @@
             border-radius: 10px;
             display: block;
         }
+        .profile-chip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 14px 4px 4px;
+            background: #F4EEDD;
+            border: 1px solid #E9E1CD;
+            border-radius: 999px;
+            text-decoration: none;
+            max-width: 210px;
+            min-width: 0;
+            transition: background 0.15s, border-color 0.15s, transform 0.1s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .profile-chip:hover { background: #EFE3C2; border-color: #DCC98E; }
+        .profile-chip:active { transform: scale(0.98); }
+        .profile-avatar {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: var(--gold-gradient);
+            color: #1A1408;
+            font-weight: 800;
+            font-size: 0.8rem;
+            letter-spacing: 0.02em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .profile-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+        .profile-name { font-weight: 700; font-size: 0.8rem; color: #231C0F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .profile-sub { font-size: 0.64rem; color: #8A7D5E; white-space: nowrap; }
         @media (max-width: 480px) {
             .topbar-logo { height: 34px; width: 34px; }
-            .sidebar-logo { width: 64px; height: 64px; border-radius: 16px; }
+            .profile-chip { max-width: 150px; padding-right: 10px; }
+            .profile-sub { font-size: 0.58rem; }
         }
+        body.dark-theme .profile-chip { background: #2A2216 !important; border-color: #34291A !important; }
+        body.dark-theme .profile-chip:hover { background: #3A2F1C !important; }
+        body.dark-theme .profile-name { color: #F8F3E4 !important; }
+        body.dark-theme .profile-sub { color: #A8997A !important; }
     </style>
 
     <!-- ============================================================
@@ -969,7 +999,7 @@
     <span class="pwa-ub-icon">✦</span>
     <div class="pwa-ub-text">
         <p class="pwa-ub-title">Update available</p>
-        <p class="pwa-ub-sub">A new version of AMESS POS is ready.</p>
+        <p class="pwa-ub-sub">A new version of OxSmart POS is ready.</p>
     </div>
     <button class="pwa-ub-cta" onclick="pwaOpenUpdateModal()">Update now</button>
     <button class="pwa-ub-close" onclick="pwaDismissBanner()" aria-label="Dismiss">&times;</button>
@@ -1042,10 +1072,12 @@
     Removed as soon as the DOM is ready, with a hard 2.5 s fallback,
     regardless of window.load ever firing.
 -->
-<div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-    <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:bootSpin 0.8s linear infinite; margin-bottom:20px;"></div>
-    <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="System logo" style="width:84px; height:84px; border-radius:20px; object-fit:contain; box-shadow:0 8px 24px rgba(154,123,47,0.25);">
-    <div style="font-size:0.75rem; color:#8A7D5E; margin-top:6px; letter-spacing:0.08em;">Loading system…</div>
+<div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;">
+    <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="OxSmart POS" style="width:92px; height:92px; border-radius:22px; object-fit:contain; box-shadow:0 8px 24px rgba(154,123,47,0.25); margin-bottom:16px;">
+    <div style="font-family:var(--font-display); font-weight:700; letter-spacing:0.14em; color:#9A7B2F; font-size:1.7rem; line-height:1.1;">OxSmart POS</div>
+    <div style="font-size:0.72rem; color:#8A7D5E; margin-top:6px; letter-spacing:0.12em; text-transform:uppercase;">Designed for AMESS Cosmetics</div>
+    <div style="width:44px; height:44px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:bootSpin 0.8s linear infinite; margin-top:26px;"></div>
+    <div style="font-size:0.75rem; color:#8A7D5E; margin-top:12px; letter-spacing:0.08em;">Loading system…</div>
 </div>
 <style>@keyframes bootSpin { to { transform: rotate(360deg); } }</style>
 <script>
@@ -1115,9 +1147,10 @@
             <i class="fas fa-times"></i>
         </button>
 
-        <div class="px-4 py-5 sidebar-content" style="padding: 22px 18px 18px; border-bottom: 1px solid rgba(200,162,74,0.22); margin-bottom: 14px; text-align: center;">
-            <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="System logo" class="sidebar-logo">
-            <p class="text-xs mt-1" style="color: #A8997A; letter-spacing: 0.18em; margin-top: 10px;">BEAUTY INVENTORY &amp; POS SYSTEM</p>
+        <div class="px-4 py-5 sidebar-content" style="padding: 22px 18px 18px; border-bottom: 1px solid rgba(200,162,74,0.22); margin-bottom: 14px;">
+            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.14em; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A;">AMESS</h2>
+            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.42em; margin-top: 2px; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A; font-size: 0.95rem;">COSMETICS</h2>
+            <p class="text-xs mt-1" style="color: #A8997A; letter-spacing: 0.18em; margin-top: 6px;">BEAUTY INVENTORY &amp; POS SYSTEM</p>
         </div>
 
         {% if current_user %}
@@ -1309,7 +1342,14 @@
                         </div>
                     </div>
                 </div>
-                <div class="topbar-user" aria-label="Logged in as {{ current_user.username }}">{{ current_user.username }}</div>
+                {% set _edit_account_url = '/admin/users' %}
+                <a href="{{ _edit_account_url }}" class="profile-chip" aria-label="Edit account for {{ current_user.username }}">
+                    <span class="profile-avatar">{{ (current_user.username or '?')[:2]|upper }}</span>
+                    <span class="profile-text">
+                        <span class="profile-name">{{ current_user.username }}</span>
+                        <span class="profile-sub">Tap to edit account</span>
+                    </span>
+                </a>
             </div>
         </div>
         {% endif %}
@@ -1320,13 +1360,12 @@
 
         <footer>
             <div class="px-2">
-                AMESS COSMETICS | BEAUTY, SKINCARE &amp; COSMETICS
+                OxSmart POS | Designed for AMESS COSMETICS
             </div>
             <div class="mt-1">
                 Developed by HUMMINGBIRD DIGITAL SOLUTIONS © <span id="footerYear">2026</span> - All Rights Reserved
             </div>
             <div class="mt-1">
-                <a href="/offline/?autologin=1">📶 Offline</a>
                 {% if current_user and current_user.username.lower() == 'oxbee' %}
                 <span class="ml-2 text-xs" style="color:#E6C878;">⚙️ System Admin</span>
                 {% endif %}
@@ -1715,21 +1754,6 @@
     }
     // function _disabled_cacheAllPages_call() { cacheAllPages(); }
 
-    (function checkVersion() {
-        if (!isAppMode()) return;
-        const currentPath = window.location.pathname;
-        if (['/login', '/signup'].includes(currentPath)) return;
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('reinstall') === 'true') return;
-        const storedVersion = localStorage.getItem('app_version');
-        if (storedVersion !== APP_VERSION) {
-            localStorage.removeItem('app_version');
-            setTimeout(() => {
-                Notifications.warning('App update available', 'Please uninstall the old app and reinstall from the web.');
-            }, 1500);
-        }
-    })();
-
     let pinAttempt = '';
     const MAX_PIN_LENGTH = 4;
     const pinLockScreen = document.getElementById('pinLockScreen');
@@ -1864,7 +1888,7 @@
                     deferredPrompt.prompt();
                     const result = await deferredPrompt.userChoice;
                     if (result.outcome === 'accepted') {
-                        Notifications.success('App installed', 'Open AMESS Cosmetics POS from your home screen.');
+                        Notifications.success('App installed', 'Open OxSmart POS from your home screen.');
                         localStorage.setItem('app_version', APP_VERSION);
                         installButton.classList.add('hidden');
                     }
@@ -1880,7 +1904,7 @@
             if (e.key === 'Enter') document.getElementById('installConfirmBtn').click();
         });
         window.addEventListener('appinstalled', () => {
-            Notifications.success('App installed', 'Open AMESS Cosmetics POS from your home screen.');
+            Notifications.success('App installed', 'Open OxSmart POS from your home screen.');
             localStorage.setItem('app_version', APP_VERSION);
             installButton.classList.add('hidden');
             deferredPrompt = null;
@@ -2015,12 +2039,6 @@
             if (!initialSyncDone && navigator.onLine) performFullSync(true).then(ok => { if (ok) sessionStorage.setItem('initialSyncDone', 'true'); });
             else if (navigator.onLine) backgroundSyncIfNeeded();
             if (isAppMode() && !navigator.onLine) setTimeout(showSyncReminder, 2000);
-            if (isAppMode()) {
-                const urlParams = new URLSearchParams(window.location.search);
-                if (urlParams.get('reinstall') === 'true') {
-                    Notifications.warning('Reinstall required', 'Please uninstall the old app, then tap "Install App" from the sidebar.');
-                }
-            }
         }
     });
 
@@ -2287,7 +2305,7 @@
 (function () {
     'use strict';
 
-    var SW_URL = '/sw.js?v=124';
+    var SW_URL = '/sw.js?v=125';
     var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
     var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
     var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus

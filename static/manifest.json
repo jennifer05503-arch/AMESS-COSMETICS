@@ -1,7 +1,7 @@
 {
-  "name": "AMESS Cosmetics POS",
-  "short_name": "AMESS",
-  "description": "Beauty inventory & POS system",
+  "name": "OxSmart POS",
+  "short_name": "OxSmart POS",
+  "description": "OxSmart POS, designed for AMESS Cosmetics",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
