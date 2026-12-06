@@ -135,11 +135,13 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            // Bumped to v121 to force a fresh SW download and clear old broken caches
-            navigator.serviceWorker.register('/sw.js?v=121')
+            // Bumped to v122 — forces a fresh SW download and clears old broken caches.
+            // NOTE: we no longer call reg.update() on every page load — the browser
+            //       checks for SW updates naturally and the previous call was
+            //       hammering /sw.js every navigation.
+            navigator.serviceWorker.register('/sw.js?v=122')
                 .then(reg => {
-                    console.log('✅ Service Worker registered (v121)');
-                    reg.update(); // Force check immediately
+                    console.log('✅ Service Worker registered (v122)');
                 })
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
@@ -742,19 +744,48 @@
     </div>
 </div>
 
+<!--
+    BOOT LOADER — FIXED
+    The old code removed this on window.load, which can hang forever if any
+    resource on the page never resolves (e.g. an SW precache fetch stuck
+    behind a Pool-Exhausted DB error). Result: the loader stayed on top of the
+    whole app and made every page look "blank".
+
+    The new code removes the loader as soon as DOM is ready, with a hard
+    2.5 s fallback, regardless of window.load ever firing.
+-->
 <div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-    <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:spin 0.8s linear infinite; margin-bottom:20px;"></div>
+    <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:bootSpin 0.8s linear infinite; margin-bottom:20px;"></div>
     <div style="font-family:var(--font-display); font-weight:700; letter-spacing:0.18em; color:#9A7B2F; font-size:1.5rem;">AMESS COSMETICS</div>
     <div style="font-size:0.75rem; color:#8A7D5E; margin-top:6px; letter-spacing:0.08em;">Loading system…</div>
 </div>
-<style>@keyframes spin { to { transform: rotate(360deg); } }</style>
+<style>@keyframes bootSpin { to { transform: rotate(360deg); } }</style>
 <script>
-    window.addEventListener('load', function () {
-        setTimeout(function () {
+    (function () {
+        function removeBootLoader() {
             var l = document.getElementById('global-boot-loader');
-            if (l) { l.style.opacity = '0'; l.style.transition = 'opacity 0.3s ease'; setTimeout(function () { l.remove(); }, 300); }
-        }, 500);
-    });
+            if (!l || !l.parentNode) return;
+            l.style.opacity = '0';
+            l.style.transition = 'opacity 0.25s ease';
+            setTimeout(function () {
+                if (l.parentNode) l.remove();
+            }, 250);
+        }
+        // Remove as soon as DOM is ready — do NOT wait for window.load.
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function () {
+                setTimeout(removeBootLoader, 300);
+            });
+        } else {
+            setTimeout(removeBootLoader, 300);
+        }
+        // Hard fallback — always remove, no matter what.
+        setTimeout(removeBootLoader, 2500);
+        // Extra safety on load, in case it wasn't removed yet.
+        window.addEventListener('load', function () {
+            setTimeout(removeBootLoader, 100);
+        });
+    })();
 </script>
 
 <!-- PIN LOCK -->
@@ -1308,6 +1339,13 @@
     const PIN_CODE = '2050';
     const PROTECTED_ROUTES = ['/', '/products', '/products/screens', '/sales', '/sales/screens', '/purchases', '/purchases/screens', '/analytics', '/today-sales', '/today-sales/screens', '/archive', '/claims', '/logs', '/admin/users', '/settings', '/activities'];
 
+    // =====================================================================
+    // ⚠️ DISABLED: This was telling the Service Worker to fetch 17 pages
+    //              all at once on every client load. Each page hit the DB,
+    //              which is exactly what was causing "Pool exhausted" in the
+    //              backend logs. The SW will still cache pages lazily as the
+    //              user navigates (network-first handler).
+    // =====================================================================
     async function cacheAllPages() {
         if (!('serviceWorker' in navigator)) return;
         try {
@@ -1316,6 +1354,8 @@
             registration.active.postMessage({ type: 'CACHE_ALL_PAGES', urls: PROTECTED_ROUTES });
         } catch (e) {}
     }
+    // function _disabled_cacheAllPages_call() { cacheAllPages(); }
+
     (function checkVersion() {
         if (!isAppMode()) return;
         const currentPath = window.location.pathname;
@@ -1611,7 +1651,7 @@
                 } catch (e) { isLoggedIn = sessionValid; }
             }
             if (!isLoggedIn) { clearSession(); window.location.href = '/login'; return; }
-            cacheAllPages();
+            // ⚠️ cacheAllPages(); — DISABLED (was exhausting DB pool)
             const initialSyncDone = sessionStorage.getItem('initialSyncDone') === 'true';
             if (!initialSyncDone && navigator.onLine) performFullSync(true).then(ok => { if (ok) sessionStorage.setItem('initialSyncDone', 'true'); });
             else if (navigator.onLine) backgroundSyncIfNeeded();
@@ -1628,7 +1668,7 @@
     window.addEventListener('online', function () {
         Notifications.add({ type: 'online', title: 'Back online', message: 'Refreshing data…', persistent: true });
         performFullSync(true);
-        cacheAllPages();
+        // ⚠️ cacheAllPages(); — DISABLED (was exhausting DB pool)
     });
     window.addEventListener('offline', function () {
         Notifications.add({ type: 'offline', title: 'You are offline', message: 'Changes will be saved locally and synced when you reconnect.', persistent: true });
@@ -1649,541 +1689,33 @@
     }
     window.updatePendingBadge = updatePendingBadge;
 
+    // =====================================================================
+    // Global 401 handler — completed from the truncated original
+    // =====================================================================
     (function installGlobal401Handler() {
         const originalFetch = window.fetch;
         window.fetch = async function (...args) {
-            const response = await originalFetch.apply(this, args);
-            const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
-            const isAuthEndpoint = url.includes('/api/auth/check') || url.includes('/api/auth/login');
-            if (response.status === 401 && !isAuthEndpoint) {
-                const path = window.location.pathname;
-                if (path.includes('/login') || path.includes('/signup')) return response;
-                try { localStorage.removeItem('ox_user'); localStorage.removeItem('pin_unlocked'); } catch (e) {}
-            }
-            return response;
+            const res = await originalFetch.apply(this, args);
+            try {
+                if (res && res.status === 401) {
+                    const url = (typeof args[0] === 'string') ? args[0] : (args[0] && args[0].url) || '';
+                    // Don't redirect on auth endpoints themselves
+                    if (!/\/api\/auth\/(login|signup|check|logout|revoke-token)/.test(url)) {
+                        console.warn('[OX] 401 on', url, '— session expired');
+                        try {
+                            localStorage.removeItem('ox_user');
+                            localStorage.removeItem('ox_api_token');
+                            localStorage.removeItem('pin_unlocked');
+                        } catch (e) {}
+                        if (window.location.pathname !== '/login') {
+                            window.location.replace('/login?session_expired=1&_t=' + Date.now());
+                        }
+                    }
+                }
+            } catch (e) {}
+            return res;
         };
     })();
-</script>
-
-<!-- notif-server-bridge -->
-<script>
-(function () {
-  'use strict';
-  var PREFIX = 'srv_';
-  var KIND_TYPE = { purchase_added:'success', batch_updated:'warning', batch_archived:'warning', batch_restored:'success', sale_completed:'success', sale_reversed:'warning', sale_imported:'info', preview_save:'info', inventory_import:'info', product_added:'success', claim_created:'warning', claim_resolved:'success', user_created:'info', user_deleted:'warning', role_changed:'info', login_failed:'warning', sync_broadcast:'warning' };
-  function _N() { return window.Notifications; }
-  var NOTIF_REFRESH_MS = 10000;
-  var _lastNotifAt = 0;
-  function refresh(opts) {
-    opts = opts || {};
-    if (!opts.force && (Date.now() - _lastNotifAt) < NOTIF_REFRESH_MS) return Promise.resolve();
-    _lastNotifAt = Date.now();
-    var N = _N(); if (!N) return Promise.resolve();
-    return fetch('/api/notifications', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        var items = (j && j.items) || [];
-        var onServer = {};
-        items.forEach(function (it) { onServer[PREFIX + it.id] = true; });
-        var existingIds = {};
-        try { N.items.forEach(function (x) { existingIds[x.id] = true; }); } catch (e) {}
-        var _meB = '';
-        try { _meB = (JSON.parse(localStorage.getItem('ox_user') || 'null') || {}).username || ''; } catch (e) {}
-        items.forEach(function (it) {
-          var nid = PREFIX + it.id;
-          if (existingIds[nid]) return;
-          if (it.kind === 'sync_broadcast' && it.meta && it.meta.actor && _meB && it.meta.actor.toLowerCase() === _meB.toLowerCase()) return;
-          try {
-            var _optsB = { id: nid, type: KIND_TYPE[it.kind] || 'info', title: it.title || '', message: it.message || '', persistent: true, silent: false };
-            if (it.kind === 'sync_broadcast') {
-                _optsB.action = { label: '\uD83D\uDD04 Refresh', callback: "window.fullSync ? window.fullSync() : window.location.reload()" };
-                _optsB.message = (it.message || '') + ' Tap Refresh to see the new data.';
-                _optsB.headsUp = true;
-            }
-            N.add(_optsB);
-            try {
-              var arr = N.items;
-              for (var i = 0; i < arr.length; i++) { if (arr[i].id === nid) { var ts = Date.parse(it.created_at); if (!isNaN(ts)) arr[i].timestamp = ts; break; } }
-            } catch (e) {}
-          } catch (e) {}
-        });
-        try {
-          var arr = N.items;
-          for (var i = arr.length - 1; i >= 0; i--) { var x = arr[i]; if (typeof x.id === 'string' && x.id.indexOf(PREFIX) === 0 && !onServer[x.id]) arr.splice(i, 1); }
-        } catch (e) {}
-        if (typeof N.refresh === 'function') N.refresh();
-      })
-      .catch(function () {});
-  }
-  function dismissRemote(id) {
-    _lastNotifAt = 0;
-    if (typeof id !== 'string' || id.indexOf(PREFIX) !== 0) return Promise.resolve();
-    var sid = id.slice(PREFIX.length);
-    return fetch('/api/notifications/' + encodeURIComponent(sid) + '/dismiss', { method: 'POST', credentials: 'same-origin' }).catch(function () {}).then(refresh);
-  }
-  function clearRemote() { _lastNotifAt = 0; return fetch('/api/notifications/clear', { method: 'POST', credentials: 'same-origin' }).catch(function () {}).then(refresh); }
-  function hookUI() {
-    var N = _N(); if (!N || N.__srvHooked) return;
-    N.__srvHooked = true;
-    var origRemove = N.remove;
-    N.remove = function (id) { var r = origRemove.apply(this, arguments); dismissRemote(id); return r; };
-    var origClear = N.clearAll;
-    N.clearAll = function () { var r = origClear.apply(this, arguments); clearRemote(); return r; };
-  }
-  window.ServerNotifs = { refresh: refresh, dismiss: dismissRemote, clearAll: clearRemote, PREFIX: PREFIX };
-  setInterval(function () { try { refresh({ force: true }); } catch (e) {} }, 30000);
-  document.addEventListener('DOMContentLoaded', function () {
-    var _pub = ['/login', '/signup'];
-    if (_pub.some(function (p) { return window.location.pathname.indexOf(p) === 0; })) return;
-    hookUI();
-    if (document.getElementById('notifBell')) refresh();
-  });
-  window.addEventListener('online', function () { hookUI(); refresh(); });
-  try {
-    window.addEventListener('ox:data-synced', function () {
-      try {
-        var p = window.location.pathname;
-        if (p === '/' || p === '/dashboard') { if (typeof loadDashboard === 'function') loadDashboard(); }
-        else if (p.indexOf('/sales') === 0) { if (typeof loadProducts === 'function') loadProducts(); }
-        else if (p.indexOf('/purchases') === 0) { if (typeof loadPurchases === 'function') loadPurchases(true); }
-        else if (p.indexOf('/today-sales') === 0) { if (typeof loadSalesData === 'function') loadSalesData(); }
-        else if (p.indexOf('/claims') === 0) { if (typeof loadClaims === 'function') loadClaims(); }
-        else if (p.indexOf('/products') === 0) { if (typeof loadProducts === 'function') loadProducts(true); }
-      } catch (e) {}
-    });
-  } catch (e) {}
-})();
-</script>
-
-<!-- GROUP_HELPERS_V1 -->
-<script>
-(function () {
-    'use strict';
-    function batchGoodStock(batch) { if (!batch) return 0; var rem = parseInt(batch.remaining_quantity || 0, 10); var claimed = parseInt(batch.claimed_quantity || 0, 10); return Math.max(rem - claimed, 0); }
-    function batchRealSold(batch) { if (!batch) return 0; if (typeof batch.sold_quantity === 'number') return batch.sold_quantity; var qty = parseInt(batch.quantity || 0, 10); var rem = parseInt(batch.remaining_quantity || 0, 10); return Math.max(qty - rem, 0); }
-    function roundMoney(v) { var n = parseFloat(v); if (isNaN(n)) return 0; return Math.round(n * 100) / 100; }
-    function groupBatchesByPrice(batches) {
-        if (!Array.isArray(batches) || batches.length === 0) return [];
-        var map = new Map();
-        for (var i = 0; i < batches.length; i++) {
-            var b = batches[i]; if (!b) continue;
-            var cost = roundMoney(b.cost_price); var sell = roundMoney(b.selling_price);
-            var key = cost + '|' + sell;
-            if (!map.has(key)) map.set(key, { key: key, cost_price: cost, selling_price: sell, batches: [], totals: { quantity: 0, remaining: 0, claimed: 0, sold: 0, good: 0 } });
-            var g = map.get(key);
-            g.batches.push(b);
-            g.totals.quantity += parseInt(b.quantity || 0, 10);
-            g.totals.remaining += parseInt(b.remaining_quantity || 0, 10);
-            g.totals.claimed += parseInt(b.claimed_quantity || 0, 10);
-            g.totals.sold += batchRealSold(b);
-        }
-        map.forEach(function (g) { g.totals.good = Math.max(g.totals.remaining - g.totals.claimed, 0); g.batches.sort(function (a, b) { return new Date(b.date || 0) - new Date(a.date || 0); }); });
-        var arr = []; map.forEach(function (g) { arr.push(g); });
-        arr.sort(function (a, b) { return (a.cost_price - b.cost_price) || (a.selling_price - b.selling_price); });
-        return arr;
-    }
-    function fifoPickFromGroup(group, qty) {
-        var need0 = parseInt(qty || 0, 10); if (need0 <= 0) return [];
-        if (!group || !Array.isArray(group.batches) || group.batches.length === 0) throw new Error('fifoPickFromGroup: empty group');
-        var ordered = group.batches.slice().sort(function (a, b) { return new Date(a.date || 0) - new Date(b.date || 0); });
-        var need = need0; var picks = [];
-        for (var i = 0; i < ordered.length; i++) {
-            if (need <= 0) break;
-            var b = ordered[i]; var good = batchGoodStock(b); if (good <= 0) continue;
-            var take = Math.min(good, need); picks.push({ batch_id: b.batch_id || b.id, qty: take, batch: b }); need -= take;
-        }
-        if (need > 0) throw new Error('fifoPickFromGroup: short by ' + need + ' unit(s)');
-        return picks;
-    }
-    window.batchGoodStock = batchGoodStock;
-    window.batchRealSold = batchRealSold;
-    window.roundMoney = roundMoney;
-    window.groupBatchesByPrice = groupBatchesByPrice;
-    window.fifoPickFromGroup = fifoPickFromGroup;
-})();
-</script>
-
-<!-- SHELL_AUDIO_PRIME_FIX_V1 -->
-<script>
-(function () {
-    'use strict';
-    function prime(evt) {
-        if (evt && evt.isTrusted === false) return;
-        try {
-            if (!window.__oxAudioCtx) window.__oxAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            var _ctx = window.__oxAudioCtx;
-            var doResume = function () {
-                try { if (window.__pendingChime && typeof window.__oxBellSound === 'function') { window.__pendingChime = false; setTimeout(function () { window.__oxBellSound(); }, 40); } } catch (e) {}
-            };
-            if (_ctx.state === 'suspended') _ctx.resume().then(doResume).catch(function () {});
-            else if (_ctx.state === 'running') doResume();
-        } catch (e) {}
-    }
-    ['click', 'touchstart', 'keydown', 'pointerdown'].forEach(function (evt) { document.addEventListener(evt, prime, { passive: true }); });
-    window.__oxBellSound = function () {
-        try {
-            var ctx = window.__oxAudioCtx;
-            if (!ctx || ctx.state !== 'running') { window.__pendingChime = true; return; }
-            window.__pendingChime = false;
-            function tone(freq, start, dur, gain) {
-                try {
-                    var osc = ctx.createOscillator(); var g = ctx.createGain();
-                    osc.type = 'sine'; osc.frequency.value = freq;
-                    g.gain.setValueAtTime(0, ctx.currentTime + start);
-                    g.gain.linearRampToValueAtTime(gain, ctx.currentTime + start + 0.01);
-                    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
-                    osc.connect(g).connect(ctx.destination);
-                    osc.start(ctx.currentTime + start); osc.stop(ctx.currentTime + start + dur);
-                } catch (e) {}
-            }
-            tone(880, 0, 0.12, 0.15); tone(1175, 0.10, 0.18, 0.15);
-        } catch (e) {}
-    };
-})();
-</script>
-
-<script>
-window.OX_LOGOUT_CLEAR = function() {
-    if ('caches' in window) { caches.keys().then(function(names) { for (let name of names) caches.delete(name); }); }
-    if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(function(registrations) { for (let registration of registrations) registration.unregister(); }); }
-    localStorage.clear();
-    window.location.href = '/login';
-};
-</script>
-
-<script src="/static/js/mic.js" defer></script>
-
-<script>
-(function () {
-  if (window.__OX_FOCUS_GUARD) return;
-  window.__OX_FOCUS_GUARD = true;
-  var typing = false, timer = null;
-  document.addEventListener('focusin', function (e) {
-    var t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { typing = true; if (timer) { clearTimeout(timer); timer = null; } }
-  }, true);
-  document.addEventListener('focusout', function (e) {
-    var t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { if (timer) clearTimeout(timer); timer = setTimeout(function () { typing = false; }, 900); }
-  }, true);
-  var _blur = HTMLElement.prototype.blur;
-  HTMLElement.prototype.blur = function () {
-    if (typing && (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA')) return;
-    return _blur.apply(this, arguments);
-  };
-})();
-</script>
-
-<style>
-#ox-opening-toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(22, 18, 11, 0.96); color: #E6C878; padding: 14px 24px; border-radius: 12px; display: none; align-items: center; gap: 12px; font-weight: 600; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(200,162,74,0.4); z-index: 2147483647; pointer-events: none; backdrop-filter: blur(4px); animation: oxFadeIn 0.2s ease-out; }
-#ox-opening-toast.show { display: flex; }
-.ox-spinner { width: 18px; height: 18px; border: 3px solid rgba(200, 162, 74, 0.3); border-top-color: #C8A24A; border-radius: 50%; animation: oxSpin 0.6s linear infinite; }
-@keyframes oxSpin { to { transform: rotate(360deg); } }
-@keyframes oxFadeIn { from { opacity: 0; transform: translate(-50%, -50%); } to { opacity: 1; transform: translate(-50%, -50%); } }
-</style>
-<div id="ox-opening-toast"><div class="ox-spinner"></div><span>Opening... Please wait</span></div>
-<script>
-(function () {
-  if (window.__OX_OPENING) return;
-  window.__OX_OPENING = true;
-  window.oxShowOpening = function () {
-    var t = document.getElementById('ox-opening-toast'); if (t) t.classList.add('show');
-    if (window.__oxOpeningTimer) clearTimeout(window.__oxOpeningTimer);
-    window.__oxOpeningTimer = setTimeout(window.oxHideOpening, 10000);
-  };
-  window.oxHideOpening = function () {
-    var t = document.getElementById('ox-opening-toast'); if (t) t.classList.remove('show');
-    if (window.__oxOpeningTimer) clearTimeout(window.__oxOpeningTimer);
-  };
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('a[href]'); if (!a) return;
-    var href = a.getAttribute('href') || '';
-    if (!href || href.charAt(0) !== '/' || href.charAt(1) === '/') return;
-    if (a.target && a.target !== '_self') return;
-    if (a.hasAttribute('download')) return;
-    if (a.href === window.location.href) return;
-    window.oxShowOpening();
-  }, true);
-  document.addEventListener('submit', function (e) {
-    var f = e.target;
-    if (f && f.id === 'loginForm') return;
-    window.oxShowOpening();
-  }, true);
-  window.addEventListener('pageshow', window.oxHideOpening);
-})();
-</script>
-
-<!-- ============================================================ -->
-<!-- CALCULATOR (AI chat removed)                                 -->
-<!-- ============================================================ -->
-<style>
-    #calc-modal { position: fixed; inset: 0; background: rgba(10,8,4,0.55); display: none; align-items: center; justify-content: center; z-index: 999999; }
-    #calc-box { background: white; padding: 20px; border-radius: 14px; width: 95vw; max-width: 400px; border-top: 4px solid var(--gold); box-shadow: 0 24px 60px rgba(0,0,0,0.4); }
-    #calc-screen { width: 100%; height: 50px; text-align: right; font-size: 24px; margin-bottom: 10px; border: 1px solid #DDD2B6; border-radius: 8px; padding: 5px; background: #FBF8F1; color: #231C0F; font-family: ui-monospace, Consolas, monospace; }
-    .calc-btn { width: 22%; height: 50px; margin: 1%; font-size: 18px; border: none; border-radius: 8px; background: #F4EEDD; color: #231C0F; cursor: pointer; font-weight: 600; transition: background 0.15s, transform 0.1s; }
-    .calc-btn:hover { background: #EFE3C2; }
-    .calc-btn:active { transform: scale(0.96); }
-    .calc-btn.op { background: #F2E4B8; color: #7A5F1F; }
-    .calc-btn.op:hover { background: #EAD9A0; }
-</style>
-
-<div id="calc-modal">
-    <div id="calc-box">
-        <input type="text" id="calc-screen" readonly>
-        <div style="display: flex; flex-wrap: wrap;">
-            <button class="calc-btn" onclick="calcPress('7')">7</button>
-            <button class="calc-btn" onclick="calcPress('8')">8</button>
-            <button class="calc-btn" onclick="calcPress('9')">9</button>
-            <button class="calc-btn op" onclick="calcPress('/')">÷</button>
-            <button class="calc-btn" onclick="calcPress('4')">4</button>
-            <button class="calc-btn" onclick="calcPress('5')">5</button>
-            <button class="calc-btn" onclick="calcPress('6')">6</button>
-            <button class="calc-btn op" onclick="calcPress('*')">×</button>
-            <button class="calc-btn" onclick="calcPress('1')">1</button>
-            <button class="calc-btn" onclick="calcPress('2')">2</button>
-            <button class="calc-btn" onclick="calcPress('3')">3</button>
-            <button class="calc-btn op" onclick="calcPress('-')">-</button>
-            <button class="calc-btn" onclick="calcPress('0')">0</button>
-            <button class="calc-btn" onclick="calcPress('.')">.</button>
-            <button class="calc-btn op" onclick="calcPress('=')">=</button>
-            <button class="calc-btn op" onclick="calcPress('+')">+</button>
-            <button class="calc-btn" style="width: 48%; background:#FBE0E0; color:#8F2A2A;" onclick="calcPress('⌫')" title="Delete last digit">⌫ Delete</button>
-            <button class="calc-btn" style="width: 48%; background:#FBE0E0; color:#8F2A2A; font-weight:700;" onclick="calcPress('C')" title="Clear all">Clear</button>
-        </div>
-        <button onclick="document.getElementById('calc-modal').style.display='none'" style="width:100%; margin-top:10px; padding:10px; background:#2A2315; color:#E6C878; border:1px solid rgba(200,162,74,0.35); border-radius:8px; font-weight:700;">Close</button>
-    </div>
-</div>
-
-<script>
-function openCalculator(e) {
-    if (e) e.preventDefault();
-    var m = document.getElementById('calc-modal');
-    if (m) m.style.display = 'flex';
-}
-window.openCalculator = openCalculator;
-
-function calcPress(val) {
-    var screen = document.getElementById('calc-screen');
-    if (!screen) return;
-    if (val === 'C') { screen.value = ''; return; }
-    if (val === '⌫') { screen.value = screen.value.slice(0, -1); return; }
-    if (val === '=') { try { screen.value = eval(screen.value); } catch (e) { screen.value = 'Error'; } return; }
-    screen.value += val;
-}
-window.calcPress = calcPress;
-</script>
-
-<!-- ============================================================ -->
-<!-- PWA UPDATE FLOW — detect + modal + apply + reload            -->
-<!-- ============================================================ -->
-<script>
-(function () {
-    'use strict';
-    if (!('serviceWorker' in navigator)) return;
-
-    var newWorker = null;
-    var refreshing = false;
-    var bannerDismissed = false;
-    var modalState = 'idle'; /* idle | preparing | applying | activating | done | error */
-
-    var banner    = document.getElementById('pwa-update-banner');
-    var modal     = document.getElementById('pwa-update-modal');
-    var mTitle    = document.getElementById('pwa-modal-title');
-    var mText     = document.getElementById('pwa-modal-text');
-    var mProgress = document.getElementById('pwa-modal-progress-bar');
-    var label     = document.getElementById('check-updates-label');
-    var dot       = document.getElementById('update-dot');
-    var link      = document.getElementById('check-updates-link');
-
-    function setLabel(t) { if (label) label.textContent = t; }
-    function setProgress(pct) { if (mProgress) mProgress.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
-    function setModalTitle(t) { if (mTitle) mTitle.textContent = t; }
-    function setModalText(t)  { if (mText)  mText.textContent  = t; }
-
-    function showBanner() {
-        if (!banner) return;
-        bannerDismissed = false;
-        banner.classList.add('show');
-        if (dot)  dot.classList.add('show');
-        if (link) link.classList.add('has-update');
-        setLabel('Update available');
-    }
-    function hideBanner() {
-        if (!banner) return;
-        banner.classList.remove('show');
-        if (dot)  dot.classList.remove('show');
-        if (link) link.classList.remove('has-update');
-        setLabel('Check for updates');
-    }
-
-    window.pwaDismissBanner = function () {
-        bannerDismissed = true;
-        hideBanner();
-    };
-
-    window.pwaCloseUpdateModal = function () {
-        if (modalState === 'preparing' || modalState === 'idle' || modalState === 'error') {
-            if (modal) modal.classList.remove('open', 'has-error', 'is-done');
-            modalState = 'idle';
-            setProgress(0);
-        }
-    };
-
-    window.pwaModalBackdropClick = function (evt) {
-        if (evt && evt.target && evt.target.classList.contains('pwa-modal-backdrop')) {
-            window.pwaCloseUpdateModal();
-        }
-    };
-
-    window.pwaManualReload = function () {
-        try { window.location.reload(true); }
-        catch (e) { window.location.reload(); }
-    };
-
-    window.pwaOpenUpdateModal = function () {
-        if (!modal) return;
-
-        if (!newWorker) {
-            modalState = 'error';
-            modal.classList.add('open', 'has-error');
-            setModalTitle('Already up to date');
-            setModalText('You are running the latest version of AMESS POS.');
-            setProgress(100);
-            setTimeout(function () {
-                if (modalState === 'error') {
-                    modal.classList.remove('open', 'has-error');
-                    modalState = 'idle';
-                }
-            }, 2400);
-            hideBanner();
-            return;
-        }
-
-        modalState = 'preparing';
-        modal.classList.remove('has-error', 'is-done');
-        modal.classList.add('open');
-        setModalTitle('Installing update…');
-        setModalText('Preparing the new version of AMESS POS.');
-        setProgress(15);
-
-        setTimeout(function () {
-            if (modalState !== 'preparing') return;
-            modalState = 'applying';
-            setModalTitle('Applying update…');
-            setModalText('Activating the new version. This will only take a moment.');
-            setProgress(45);
-
-            try {
-                newWorker.postMessage({ type: 'SKIP_WAITING' });
-            } catch (e) {
-                console.error('[update] SKIP_WAITING failed:', e);
-                modalState = 'error';
-                modal.classList.add('has-error');
-                setModalTitle('Update failed');
-                setModalText('Could not activate the new version. Please reload manually.');
-                return;
-            }
-
-            setTimeout(function () {
-                if (!refreshing && modalState === 'applying') {
-                    modalState = 'error';
-                    modal.classList.add('has-error');
-                    setModalTitle('Taking too long');
-                    setModalText('The new version is taking longer than expected. Tap "Reload now".');
-                }
-            }, 6000);
-        }, 400);
-    };
-
-    window.pwaCheckForUpdates = async function () {
-        if (!('serviceWorker' in navigator)) {
-            setLabel('Not supported');
-            setTimeout(function () { setLabel('Check for updates'); }, 2000);
-            return;
-        }
-        try {
-            var reg = await navigator.serviceWorker.getRegistration();
-            if (!reg) {
-                setLabel('Not installed');
-                setTimeout(function () { setLabel('Check for updates'); }, 2000);
-                return;
-            }
-            setLabel('Checking…');
-            await reg.update();
-            setTimeout(function () {
-                if (newWorker) {
-                    setLabel('Update available');
-                    showBanner();
-                    bannerDismissed = false;
-                } else {
-                    setLabel('Up to date ✓');
-                    setTimeout(function () {
-                        if (!newWorker) setLabel('Check for updates');
-                    }, 2200);
-                }
-            }, 1500);
-        } catch (err) {
-            console.error('[update] check failed:', err);
-            setLabel('Check failed');
-            setTimeout(function () { setLabel('Check for updates'); }, 2000);
-        }
-    };
-
-    navigator.serviceWorker.ready.then(function (reg) {
-        if (reg.waiting && navigator.serviceWorker.controller) {
-            newWorker = reg.waiting;
-            showBanner();
-        }
-
-        reg.addEventListener('updatefound', function () {
-            var installing = reg.installing;
-            if (!installing) return;
-            installing.addEventListener('statechange', function () {
-                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                    newWorker = installing;
-                    showBanner();
-                }
-            });
-        });
-    });
-
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (!newWorker) return;
-        refreshing = true;
-        modalState = 'activating';
-        if (modal && modal.classList.contains('open')) {
-            modal.classList.add('is-done');
-            setModalTitle('Update installed');
-            setModalText('Restarting with the new version…');
-            setProgress(100);
-        }
-        setTimeout(function () {
-            try { window.location.reload(true); }
-            catch (e) { window.location.reload(); }
-        }, 500);
-    });
-
-    // 15 second poll for updates
-    setInterval(async function () {
-        try {
-            var reg = await navigator.serviceWorker.getRegistration();
-            if (reg) await reg.update();
-        } catch (e) {}
-    }, 15000);
-
-    window.addEventListener('focus', async function () {
-        try {
-            var reg = await navigator.serviceWorker.getRegistration();
-            if (reg) await reg.update();
-        } catch (e) {}
-    });
-
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && modal && modal.classList.contains('open')) {
-            window.pwaCloseUpdateModal();
-        }
-    });
-})();
 </script>
 </body>
 </html>

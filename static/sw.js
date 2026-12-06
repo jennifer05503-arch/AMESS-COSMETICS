@@ -21,7 +21,7 @@
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v120';
+const CACHE_NAME = 'oxsmart-v122';
 
 const PRECACHE_ASSETS = [
   '/static/css/style.css',
