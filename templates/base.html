@@ -133,20 +133,6 @@
     <script src="{{ url_for('static', filename='js/data/local.js') }}"></script>
     <script src="{{ url_for('static', filename='js/data/provider.js') }}"></script>
 
-    <script>
-        if ('serviceWorker' in navigator) {
-            // Bumped to v122 — forces a fresh SW download and clears old broken caches.
-            // NOTE: we no longer call reg.update() on every page load — the browser
-            //       checks for SW updates naturally and the previous call was
-            //       hammering /sw.js every navigation.
-            navigator.serviceWorker.register('/sw.js?v=123')
-                .then(reg => {
-                    console.log('✅ Service Worker registered (v123)');
-                })
-                .catch(err => console.log('❌ SW registration failed:', err));
-        }
-    </script>
-
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body { height: 100%; }
@@ -259,6 +245,8 @@
         .notif-time { font-size: 0.68rem; color: #A89B7B; margin-top: 5px; }
         .notif-progress { margin-top: 8px; height: 4px; background: #EADFC0; border-radius: 2px; overflow: hidden; }
         .notif-progress-fill { height: 100%; background: linear-gradient(90deg, #E6C878, #C8A24A); border-radius: 2px; transition: width 0.5s ease; width: 0; }
+        .notif-action-btn { margin-top: 8px; background: var(--gold-gradient); color: #1A1408; border: 0; border-radius: 8px; padding: 5px 12px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+        .notif-action-btn:hover { filter: brightness(0.95); }
         .notif-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: #CDBE98; font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: background 0.15s, color 0.15s, opacity 0.15s; font-family: Arial, sans-serif; }
         .notif-item:hover .notif-close, .notif-item.persistent .notif-close { opacity: 1; }
         @media (hover: none) { .notif-close { opacity: 1; } }
@@ -449,7 +437,7 @@
     <script src="{{ url_for('static', filename='js/cat_labels.js') }}"></script>
 
     <!-- ============================================================
-         PWA UPDATE — banner + modal styles
+         PWA UPDATE: banner, modal and sidebar link styles
          ============================================================ -->
     <style>
         /* ---------- UPDATE BANNER ---------- */
@@ -681,13 +669,14 @@
             border-left: 3px solid #E6C878 !important;
             padding-left: calc(1rem - 3px);
         }
+        #check-updates-link.is-checking i { animation: pwaSpin 0.9s linear infinite; }
         #update-dot {
             display: none;
             width: 8px;
             height: 8px;
             border-radius: 50%;
             background: #E6C878;
-            box-shadow: 0 0 0 2px rgba(230, 200, 120, 0.35);
+            box-shadow: 0 0 0 2px rgba(230, 200, 120, 0.35), 0 0 10px 2px rgba(230, 200, 120, 0.8);
             animation: pwaUpdatePulse 1.8s ease-out infinite;
             flex-shrink: 0;
             margin-left: auto;
@@ -706,11 +695,274 @@
         body.dark-theme #pwa-update-modal .pwa-modal-btn--ghost:hover { background: #3A2F1C; }
         @media (prefers-reduced-motion: reduce) {
             #pwa-update-modal .pwa-modal-spinner,
+            #check-updates-link.is-checking i,
             #update-dot { animation: none !important; }
+        }
+    </style>
+
+    <!-- ============================================================
+         HEADS-UP POPUP NOTIFICATIONS (phone style)
+         ============================================================ -->
+    <style>
+        #ox-heads-up-container {
+            position: fixed;
+            top: calc(10px + env(safe-area-inset-top, 0px));
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(420px, calc(100vw - 20px));
+            z-index: 100000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .ox-heads-up {
+            pointer-events: auto;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            background: rgba(255, 253, 246, 0.97);
+            -webkit-backdrop-filter: blur(10px);
+            backdrop-filter: blur(10px);
+            border: 1px solid #E9E1CD;
+            border-left: 4px solid var(--gold);
+            border-radius: 16px;
+            padding: 12px 14px;
+            box-shadow: 0 14px 36px rgba(40, 28, 6, 0.30), 0 2px 8px rgba(40, 28, 6, 0.12);
+            cursor: pointer;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            animation: huIn 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transition: transform 0.26s ease, opacity 0.26s ease;
+            font-family: var(--app-font-family);
+        }
+        .ox-heads-up.dragging { transition: none; }
+        .ox-heads-up.dismissing { opacity: 0; transform: translateY(-22px) scale(0.96); }
+        @keyframes huIn {
+            from { opacity: 0; transform: translateY(-30px) scale(0.94); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .ox-heads-up.hu-success { border-left-color: #3E9B6A; }
+        .ox-heads-up.hu-warning { border-left-color: #D9A21B; }
+        .ox-heads-up.hu-error   { border-left-color: #D64545; }
+        .ox-heads-up .hu-icon { font-size: 22px; line-height: 1; flex-shrink: 0; margin-top: 1px; }
+        .ox-heads-up .hu-content { flex: 1; min-width: 0; }
+        .ox-heads-up .hu-title { font-size: 0.88rem; font-weight: 700; color: #231C0F; line-height: 1.3; }
+        .ox-heads-up .hu-msg { font-size: 0.8rem; color: #5C5138; line-height: 1.4; margin-top: 2px; word-wrap: break-word; }
+        .ox-heads-up .hu-actions { margin-top: 8px; }
+        .ox-heads-up .hu-action-btn { background: var(--gold-gradient); color: #1A1408; border: 0; border-radius: 8px; padding: 5px 12px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+        body.dark-theme .ox-heads-up { background: rgba(26, 21, 14, 0.97) !important; border-color: #34291A !important; }
+        body.dark-theme .ox-heads-up .hu-title { color: #F8F3E4 !important; }
+        body.dark-theme .ox-heads-up .hu-msg { color: #A8997A !important; }
+        @media (prefers-reduced-motion: reduce) { .ox-heads-up { animation: none; } }
+    </style>
+
+    <!-- ============================================================
+         CALCULATOR
+         ============================================================ -->
+    <style>
+        #calcModal {
+            position: fixed;
+            inset: 0;
+            z-index: 10001;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+            font-family: var(--app-font-family);
+        }
+        #calcModal.open { display: flex; }
+        #calcModal .calc-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(10, 8, 4, 0.66);
+            -webkit-backdrop-filter: blur(6px);
+            backdrop-filter: blur(6px);
+            animation: pwaFadeIn 0.2s ease-out;
+        }
+        #calcModal .calc-card {
+            position: relative;
+            width: min(94vw, 400px);
+            max-height: 96vh;
+            max-height: 96dvh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            background: #FFFDF6;
+            border-radius: 22px;
+            border-top: 4px solid var(--gold);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(200, 162, 74, 0.22);
+            animation: pwaModalIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .calc-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 0; }
+        .calc-title { font-weight: 700; color: var(--gold-deep); letter-spacing: 0.04em; font-size: 0.95rem; }
+        .calc-x { background: none; border: 0; font-size: 26px; line-height: 1; color: #8A7D5E; cursor: pointer; padding: 2px 10px; border-radius: 8px; font-family: Arial, sans-serif; }
+        .calc-x:hover { background: #F4EEDD; color: #231C0F; }
+        .calc-screen {
+            margin: 10px 14px 0;
+            padding: 12px 16px;
+            min-height: clamp(84px, 16dvh, 130px);
+            background: #16120B;
+            border-radius: 16px;
+            text-align: right;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            overflow: hidden;
+        }
+        .calc-expr { color: #A8997A; font-size: 0.95rem; min-height: 1.3em; word-break: break-all; line-height: 1.3; }
+        .calc-result { color: #E6C878; font-weight: 700; font-size: 2.4rem; line-height: 1.15; word-break: break-all; font-variant-numeric: tabular-nums; }
+        .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 14px; }
+        .calc-key {
+            height: clamp(46px, 9.5dvh, 70px);
+            font-size: clamp(1.1rem, 2.6dvh, 1.5rem);
+            font-weight: 600;
+            border: 0;
+            border-radius: 14px;
+            background: #F4EEDD;
+            color: #231C0F;
+            cursor: pointer;
+            transition: transform 0.08s, filter 0.15s, background 0.15s;
+            font-family: inherit;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .calc-key:hover { filter: brightness(0.97); }
+        .calc-key:active { transform: scale(0.94); }
+        .calc-key.calc-fn { background: #EADFC0; color: #5C5138; }
+        .calc-key.calc-clear { background: #FBE0E0; color: #C13B3B; }
+        .calc-key.calc-op { background: #F2E4B8; color: #7A5F1F; font-size: clamp(1.25rem, 3dvh, 1.7rem); }
+        .calc-key.calc-eq { background: var(--gold-gradient); color: #1A1408; font-size: clamp(1.25rem, 3dvh, 1.7rem); }
+        @media (max-height: 520px) {
+            .calc-keys { gap: 6px; padding: 8px 12px 12px; }
+            .calc-key { height: 38px; font-size: 1rem; border-radius: 10px; }
+            .calc-screen { min-height: 64px; padding: 8px 14px; }
+            .calc-result { font-size: 1.8rem; }
+        }
+        body.dark-theme #calcModal .calc-card { background: #1A150E; }
+        body.dark-theme .calc-x { color: #A8997A; }
+        body.dark-theme .calc-x:hover { background: #2A2216; color: #EFE6D0; }
+        body.dark-theme .calc-screen { background: #0A0805; }
+        body.dark-theme .calc-key { background: #2A2216; color: #EFE6D0; }
+        body.dark-theme .calc-key.calc-fn { background: #3A2F1C; color: #CDBE98; }
+        body.dark-theme .calc-key.calc-clear { background: #3B1B1B; color: #F08A8A; }
+        body.dark-theme .calc-key.calc-op { background: #3A2F14; color: #E6C878; }
+        body.dark-theme .calc-key.calc-eq { background: var(--gold-gradient); color: #1A1408; }
+    </style>
+
+    <!-- ============================================================
+         SYSTEM LOGO (sidebar, top bar)
+         ============================================================ -->
+    <style>
+        .sidebar-logo {
+            width: 76px;
+            height: 76px;
+            object-fit: contain;
+            border-radius: 18px;
+            display: block;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.04);
+            box-shadow: 0 0 0 1px rgba(200, 162, 74, 0.35), 0 8px 22px rgba(0, 0, 0, 0.35);
+        }
+        .topbar-brand { display: flex; align-items: center; }
+        .topbar-logo {
+            height: 38px;
+            width: 38px;
+            object-fit: contain;
+            border-radius: 10px;
+            display: block;
+        }
+        @media (max-width: 480px) {
+            .topbar-logo { height: 34px; width: 34px; }
+            .sidebar-logo { width: 64px; height: 64px; border-radius: 16px; }
+        }
+    </style>
+
+    <!-- ============================================================
+         PAGE NAVIGATION "PLEASE WAIT" SPINNER
+         ============================================================ -->
+    <style>
+        #ox-nav-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 99999990;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(247, 244, 236, 0.72);
+            -webkit-backdrop-filter: blur(5px);
+            backdrop-filter: blur(5px);
+            font-family: var(--app-font-family);
+        }
+        #ox-nav-loader.show { display: flex; animation: pwaFadeIn 0.18s ease-out; }
+        #ox-nav-loader .nav-loader-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            padding: 26px 34px;
+            background: #FFFDF6;
+            border-radius: 20px;
+            border-top: 4px solid var(--gold);
+            box-shadow: 0 20px 60px rgba(40, 28, 6, 0.28), 0 0 0 1px rgba(200, 162, 74, 0.22);
+            animation: pwaModalIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        #ox-nav-loader .nav-loader-spinner {
+            width: 46px;
+            height: 46px;
+            border: 4px solid #EADFC0;
+            border-top-color: #C8A24A;
+            border-right-color: #E6C878;
+            border-radius: 50%;
+            animation: pwaSpin 0.8s linear infinite;
+        }
+        #ox-nav-loader .nav-loader-title {
+            font-weight: 700;
+            font-size: 0.95rem;
+            color: #231C0F;
+        }
+        #ox-nav-loader .nav-loader-sub {
+            font-size: 0.75rem;
+            color: #8A7D5E;
+            letter-spacing: 0.04em;
+            margin-top: -8px;
+        }
+        /* thin gold bar at the very top, like a browser progress line */
+        #ox-nav-bar {
+            position: fixed;
+            top: 0; left: 0;
+            height: 3px;
+            width: 0;
+            z-index: 99999991;
+            background: var(--gold-gradient);
+            box-shadow: 0 0 8px rgba(200, 162, 74, 0.7);
+            opacity: 0;
+            pointer-events: none;
+        }
+        #ox-nav-bar.run { opacity: 1; width: 85%; transition: width 8s cubic-bezier(0.1, 0.6, 0.2, 1); }
+        body.dark-theme #ox-nav-loader { background: rgba(14, 12, 8, 0.75); }
+        body.dark-theme #ox-nav-loader .nav-loader-card { background: #1A150E; }
+        body.dark-theme #ox-nav-loader .nav-loader-title { color: #F8F3E4; }
+        body.dark-theme #ox-nav-loader .nav-loader-sub { color: #A8997A; }
+        @media (prefers-reduced-motion: reduce) {
+            #ox-nav-loader .nav-loader-spinner { animation-duration: 2s; }
         }
     </style>
 </head>
 <body>
+
+<!-- PAGE NAVIGATION SPINNER -->
+<div id="ox-nav-bar"></div>
+<div id="ox-nav-loader" role="status" aria-live="polite">
+    <div class="nav-loader-card">
+        <div class="nav-loader-spinner"></div>
+        <div class="nav-loader-title" id="oxNavTitle">Opening page…</div>
+        <div class="nav-loader-sub">Please wait</div>
+    </div>
+</div>
+
+<!-- Heads-up popup stack -->
+<div id="ox-heads-up-container" aria-live="polite"></div>
 
 <!-- PWA UPDATE BANNER -->
 <div id="pwa-update-banner" role="alert" aria-live="polite">
@@ -744,19 +996,55 @@
     </div>
 </div>
 
-<!--
-    BOOT LOADER — FIXED
-    The old code removed this on window.load, which can hang forever if any
-    resource on the page never resolves (e.g. an SW precache fetch stuck
-    behind a Pool-Exhausted DB error). Result: the loader stayed on top of the
-    whole app and made every page look "blank".
+<!-- CALCULATOR -->
+<div id="calcModal" role="dialog" aria-modal="true" aria-label="Calculator">
+    <div class="calc-backdrop" onclick="closeCalculator()"></div>
+    <div class="calc-card">
+        <div class="calc-head">
+            <span class="calc-title">🧮 Calculator</span>
+            <button class="calc-x" onclick="closeCalculator()" aria-label="Close calculator">&times;</button>
+        </div>
+        <div class="calc-screen">
+            <div class="calc-expr" id="calcExpr"></div>
+            <div class="calc-result" id="calcResult">0</div>
+        </div>
+        <div class="calc-keys" id="calcKeys">
+            <button class="calc-key calc-fn calc-clear" data-k="C" title="Clear" aria-label="Clear">C</button>
+            <button class="calc-key calc-fn" data-k="DEL" title="Delete" aria-label="Delete">⌫</button>
+            <button class="calc-key calc-fn" data-k="%">%</button>
+            <button class="calc-key calc-op" data-k="/">÷</button>
 
-    The new code removes the loader as soon as DOM is ready, with a hard
-    2.5 s fallback, regardless of window.load ever firing.
+            <button class="calc-key" data-k="7">7</button>
+            <button class="calc-key" data-k="8">8</button>
+            <button class="calc-key" data-k="9">9</button>
+            <button class="calc-key calc-op" data-k="*">×</button>
+
+            <button class="calc-key" data-k="4">4</button>
+            <button class="calc-key" data-k="5">5</button>
+            <button class="calc-key" data-k="6">6</button>
+            <button class="calc-key calc-op" data-k="-">−</button>
+
+            <button class="calc-key" data-k="1">1</button>
+            <button class="calc-key" data-k="2">2</button>
+            <button class="calc-key" data-k="3">3</button>
+            <button class="calc-key calc-op" data-k="+">+</button>
+
+            <button class="calc-key calc-fn" data-k="NEG" aria-label="Plus or minus">±</button>
+            <button class="calc-key" data-k="0">0</button>
+            <button class="calc-key" data-k=".">.</button>
+            <button class="calc-key calc-eq" data-k="=">=</button>
+        </div>
+    </div>
+</div>
+
+<!--
+    BOOT LOADER
+    Removed as soon as the DOM is ready, with a hard 2.5 s fallback,
+    regardless of window.load ever firing.
 -->
 <div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
     <div style="width:56px; height:56px; border:4px solid #EADFC0; border-top-color:#C8A24A; border-radius:50%; animation:bootSpin 0.8s linear infinite; margin-bottom:20px;"></div>
-    <div style="font-family:var(--font-display); font-weight:700; letter-spacing:0.18em; color:#9A7B2F; font-size:1.5rem;">AMESS COSMETICS</div>
+    <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="System logo" style="width:84px; height:84px; border-radius:20px; object-fit:contain; box-shadow:0 8px 24px rgba(154,123,47,0.25);">
     <div style="font-size:0.75rem; color:#8A7D5E; margin-top:6px; letter-spacing:0.08em;">Loading system…</div>
 </div>
 <style>@keyframes bootSpin { to { transform: rotate(360deg); } }</style>
@@ -771,7 +1059,7 @@
                 if (l.parentNode) l.remove();
             }, 250);
         }
-        // Remove as soon as DOM is ready — do NOT wait for window.load.
+        // Remove as soon as DOM is ready, do NOT wait for window.load.
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', function () {
                 setTimeout(removeBootLoader, 300);
@@ -779,7 +1067,7 @@
         } else {
             setTimeout(removeBootLoader, 300);
         }
-        // Hard fallback — always remove, no matter what.
+        // Hard fallback, always remove, no matter what.
         setTimeout(removeBootLoader, 2500);
         // Extra safety on load, in case it wasn't removed yet.
         window.addEventListener('load', function () {
@@ -827,10 +1115,9 @@
             <i class="fas fa-times"></i>
         </button>
 
-        <div class="px-4 py-5 sidebar-content" style="padding: 22px 18px 18px; border-bottom: 1px solid rgba(200,162,74,0.22); margin-bottom: 14px;">
-            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.14em; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A;">AMESS</h2>
-            <h2 class="text-xl font-bold" style="font-family: var(--font-display); letter-spacing: 0.42em; margin-top: 2px; background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #C8A24A; font-size: 0.95rem;">COSMETICS</h2>
-            <p class="text-xs mt-1" style="color: #A8997A; letter-spacing: 0.18em; margin-top: 6px;">BEAUTY INVENTORY &amp; POS SYSTEM</p>
+        <div class="px-4 py-5 sidebar-content" style="padding: 22px 18px 18px; border-bottom: 1px solid rgba(200,162,74,0.22); margin-bottom: 14px; text-align: center;">
+            <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="System logo" class="sidebar-logo">
+            <p class="text-xs mt-1" style="color: #A8997A; letter-spacing: 0.18em; margin-top: 10px;">BEAUTY INVENTORY &amp; POS SYSTEM</p>
         </div>
 
         {% if current_user %}
@@ -998,7 +1285,7 @@
                 <i class="fas fa-bars"></i>
             </button>
             <div class="topbar-brand">
-                <h1>AMESS COSMETICS</h1>
+                <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="System logo" class="topbar-logo">
             </div>
             <div class="topbar-actions">
                 <div class="notif-wrapper">
@@ -1162,50 +1449,123 @@
             if (h < 24) return h + 'h ago';
             return Math.floor(h / 24) + 'd ago';
         }
-        var _lastHeadsUpAt = 0;
+
+        // ---------------------------------------------------------------
+        //  Heads-up popups: phone-style banner that drops from the top.
+        //   - tap          : dismiss + open the notification dropdown
+        //   - swipe L/R/up : dismiss (the notification stays in the dropdown)
+        //   - no touch     : auto-dismiss after HU_LIFETIME
+        // ---------------------------------------------------------------
+        var HU_MAX = 3;
+        var HU_LIFETIME = 4500;
+
+        function _huClear(el) {
+            if (el._huTimer) { clearTimeout(el._huTimer); el._huTimer = null; }
+        }
+        function _huRemove(el) {
+            _huClear(el);
+            if (!el || !el.parentNode || el._huGone) return;
+            el._huGone = true;
+            el.classList.add('dismissing');
+            setTimeout(function () { if (el.parentNode) el.remove(); }, 280);
+        }
+        function _huFlyOut(el, dx, dy) {
+            _huClear(el);
+            if (!el.parentNode || el._huGone) return;
+            el._huGone = true;
+            if (Math.abs(dx) >= Math.abs(dy)) {
+                el.style.transform = 'translateX(' + (dx > 0 ? '125%' : '-125%') + ')';
+            } else {
+                el.style.transform = 'translateY(-150%)';
+            }
+            el.style.opacity = '0';
+            setTimeout(function () { if (el.parentNode) el.remove(); }, 280);
+        }
+        function _huStartTimer(el) {
+            _huClear(el);
+            el._huTimer = setTimeout(function () { _huRemove(el); }, HU_LIFETIME);
+        }
+        function _huOpenDropdown() {
+            try {
+                var dd = document.getElementById('notifDropdown');
+                if (dd && !dd.classList.contains('open') && typeof toggleNotifications === 'function') toggleNotifications();
+            } catch (e) {}
+        }
+        function _huGestures(el) {
+            var sx = 0, sy = 0, dx = 0, dy = 0, active = false, moved = false;
+            el.addEventListener('pointerdown', function (e) {
+                if (e.target.closest && e.target.closest('button')) return;
+                active = true; moved = false;
+                sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
+                el.classList.add('dragging');
+                _huClear(el);
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+            });
+            el.addEventListener('pointermove', function (e) {
+                if (!active) return;
+                dx = e.clientX - sx;
+                dy = Math.min(0, e.clientY - sy);
+                if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+                el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+                el.style.opacity = String(Math.max(0.25, 1 - Math.max(Math.abs(dx) / 260, Math.abs(dy) / 120)));
+            });
+            function end() {
+                if (!active) return;
+                active = false;
+                el.classList.remove('dragging');
+                if (Math.abs(dx) > 90 || dy < -45) {
+                    _huFlyOut(el, dx, dy);
+                } else if (!moved) {
+                    _huRemove(el);
+                    _huOpenDropdown();
+                } else {
+                    el.style.transform = '';
+                    el.style.opacity = '';
+                    _huStartTimer(el);
+                }
+            }
+            el.addEventListener('pointerup', end);
+            el.addEventListener('pointercancel', end);
+        }
+
         function showHeadsUp(id, type, title, message) {
             if (type === 'progress') return;
-            var now = Date.now();
-            if (now - _lastHeadsUpAt < 2500) return;
-            _lastHeadsUpAt = now;
             var container = document.getElementById('ox-heads-up-container');
             if (!container) return;
+
             var existing = document.getElementById('hu-' + id);
             if (existing) existing.remove();
+            while (container.children.length >= HU_MAX) container.removeChild(container.firstChild);
+
             var el = document.createElement('div');
-            el.className = 'ox-heads-up';
+            el.className = 'ox-heads-up hu-' + (type || 'info');
             el.id = 'hu-' + id;
+
             var icon = '\u2139\uFE0F';
             if (type === 'success') icon = '\u2705';
             if (type === 'warning') icon = '\u26A0\uFE0F';
             if (type === 'error')   icon = '\u274C';
-            var _notifObjB = null;
-            try { _notifObjB = items.find(function (i) { return i.id === id; }); } catch (e) {}
-            var _actionHtmlB = '';
-            if (_notifObjB && _notifObjB.action && _notifObjB.action.callback) {
-                var _lblB = _notifObjB.action.label || 'Action';
-                var _cbB = _notifObjB.action.callback;
-                _actionHtmlB = '<div class="hu-actions"><button class="hu-action-btn" onclick="event.stopPropagation();' + _cbB + '">' + _lblB + '</button></div>';
+            if (type === 'online' || type === 'offline') icon = '\uD83D\uDCF6';
+
+            var notifObj = null;
+            try { notifObj = items.find(function (i) { return i.id === id; }); } catch (e) {}
+            var actionHtml = '';
+            if (notifObj && notifObj.action && notifObj.action.callback) {
+                var lbl = _esc(notifObj.action.label || 'Action');
+                actionHtml = '<div class="hu-actions"><button class="hu-action-btn" onclick="event.stopPropagation();' + notifObj.action.callback + ';var h=this.closest(\'.ox-heads-up\');if(h)h.remove();">' + lbl + '</button></div>';
             }
+
             el.innerHTML =
                 '<div class="hu-icon">' + icon + '</div>' +
                 '<div class="hu-content">' +
                     '<div class="hu-title">' + _esc(title) + '</div>' +
                     '<div class="hu-msg">' + _esc(message) + '</div>' +
-                    _actionHtmlB +
+                    actionHtml +
                 '</div>';
-            el.onclick = function () {
-                el.classList.add('dismissing');
-                setTimeout(function () { el.remove(); }, 300);
-                try { if (typeof toggleNotifications === 'function') toggleNotifications(); } catch (e) {}
-            };
+
+            _huGestures(el);
             container.appendChild(el);
-            setTimeout(function () {
-                if (el.parentNode) {
-                    el.classList.add('dismissing');
-                    setTimeout(function () { el.remove(); }, 300);
-                }
-            }, 4000);
+            _huStartTimer(el);
         }
 
         function _renderBadge() {
@@ -1224,7 +1584,7 @@
                 const persistentClass = n.persistent ? ' persistent' : '';
                 var actionHtmlB = '';
                 if (n.action && n.action.callback) {
-                    var _alB = n.action.label || 'Action';
+                    var _alB = _esc(n.action.label || 'Action');
                     actionHtmlB = '<button class="notif-action-btn" onclick="event.stopPropagation(); ' + n.action.callback + '">' + _alB + '</button>';
                 }
                 return `<div class="notif-item notif-${n.type}${persistentClass}" data-id="${n.id}">
@@ -1250,7 +1610,7 @@
             }
             const notif = { id: id || ('n_' + (nextId++) + '_' + Date.now()), type, title, message, progress, persistent: !!persistent, timestamp: Date.now(), _timer: null, action: action || null };
             items.unshift(notif);
-            ringBell();
+            if (!silent) ringBell();
             _refresh(); _save();
             if (!silent) {
                 try { showHeadsUp(notif.id, type, title, message); } catch (e) {}
@@ -1340,11 +1700,10 @@
     const PROTECTED_ROUTES = ['/', '/products', '/products/screens', '/sales', '/sales/screens', '/purchases', '/purchases/screens', '/analytics', '/today-sales', '/today-sales/screens', '/archive', '/claims', '/logs', '/admin/users', '/settings', '/activities'];
 
     // =====================================================================
-    // ⚠️ DISABLED: This was telling the Service Worker to fetch 17 pages
-    //              all at once on every client load. Each page hit the DB,
-    //              which is exactly what was causing "Pool exhausted" in the
-    //              backend logs. The SW will still cache pages lazily as the
-    //              user navigates (network-first handler).
+    // DISABLED: this told the Service Worker to fetch 17 pages at once on
+    // every client load. Each page hit the DB, which caused "Pool exhausted"
+    // in the backend logs. The SW still caches pages lazily as the user
+    // navigates (network-first handler).
     // =====================================================================
     async function cacheAllPages() {
         if (!('serviceWorker' in navigator)) return;
@@ -1651,7 +2010,7 @@
                 } catch (e) { isLoggedIn = sessionValid; }
             }
             if (!isLoggedIn) { clearSession(); window.location.href = '/login'; return; }
-            // ⚠️ cacheAllPages(); — DISABLED (was exhausting DB pool)
+            // cacheAllPages(); DISABLED (was exhausting DB pool)
             const initialSyncDone = sessionStorage.getItem('initialSyncDone') === 'true';
             if (!initialSyncDone && navigator.onLine) performFullSync(true).then(ok => { if (ok) sessionStorage.setItem('initialSyncDone', 'true'); });
             else if (navigator.onLine) backgroundSyncIfNeeded();
@@ -1668,7 +2027,7 @@
     window.addEventListener('online', function () {
         Notifications.add({ type: 'online', title: 'Back online', message: 'Refreshing data…', persistent: true });
         performFullSync(true);
-        // ⚠️ cacheAllPages(); — DISABLED (was exhausting DB pool)
+        // cacheAllPages(); DISABLED (was exhausting DB pool)
     });
     window.addEventListener('offline', function () {
         Notifications.add({ type: 'offline', title: 'You are offline', message: 'Changes will be saved locally and synced when you reconnect.', persistent: true });
@@ -1690,7 +2049,7 @@
     window.updatePendingBadge = updatePendingBadge;
 
     // =====================================================================
-    // Global 401 handler — completed from the truncated original
+    // Global 401 handler
     // =====================================================================
     (function installGlobal401Handler() {
         const originalFetch = window.fetch;
@@ -1716,6 +2075,553 @@
             return res;
         };
     })();
+</script>
+
+<!-- =====================================================================
+     CALCULATOR LOGIC
+     Safe parser (no eval). Keys: digits, + - x /, %, +/-, C (clear),
+     delete, =. Keyboard works while it is open.
+     ===================================================================== -->
+<script>
+(function () {
+    'use strict';
+    var expr = '';
+    var justEvaluated = false;
+    var pct = false;
+
+    function $(id) { return document.getElementById(id); }
+    var OPS = '+-*/';
+    function isOp(ch) { return OPS.indexOf(ch) !== -1; }
+
+    function parse(s) {
+        var i = 0;
+        function number() {
+            var st = i;
+            while (i < s.length && /[0-9.]/.test(s[i])) i++;
+            if (st === i) throw new Error('syntax');
+            var v = parseFloat(s.slice(st, i));
+            if (isNaN(v)) throw new Error('syntax');
+            while (s[i] === '%') { i++; v = v / 100; pct = true; }
+            return v;
+        }
+        function unary() {
+            if (s[i] === '-') { i++; return -unary(); }
+            if (s[i] === '+') { i++; return unary(); }
+            return number();
+        }
+        function term() {
+            pct = false;
+            var v = unary();
+            while (s[i] === '*' || s[i] === '/') {
+                var o = s[i++];
+                var r = unary();
+                if (o === '*') v = v * r;
+                else { if (r === 0) throw new Error('div0'); v = v / r; }
+                pct = false;
+            }
+            return v;
+        }
+        function sum() {
+            var v = term();
+            while (s[i] === '+' || s[i] === '-') {
+                var o = s[i++];
+                var r = term();
+                if (pct) r = v * r;           // 200 + 10%  ->  220
+                v = (o === '+') ? v + r : v - r;
+            }
+            return v;
+        }
+        var out = sum();
+        if (i !== s.length) throw new Error('syntax');
+        return out;
+    }
+
+    function fmt(n) {
+        if (!isFinite(n)) return 'Error';
+        var r = parseFloat(n.toPrecision(12));
+        if (Math.abs(r) >= 1e15 || (Math.abs(r) < 1e-9 && r !== 0)) return r.toExponential(6);
+        return r.toLocaleString('en-US', { maximumFractionDigits: 10 });
+    }
+    function show(sym) {
+        return sym.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+    }
+    function tryEval(s) {
+        var t = s;
+        while (t.length && (isOp(t[t.length - 1]))) t = t.slice(0, -1);
+        if (!t) return null;
+        try { return parse(t); } catch (e) { return null; }
+    }
+    function fit(text) {
+        var el = $('calcResult');
+        if (!el) return;
+        var n = String(text).length;
+        el.style.fontSize = n > 16 ? '1.3rem' : n > 12 ? '1.7rem' : n > 9 ? '2rem' : '';
+    }
+    function render(finalValue) {
+        var e = $('calcExpr'), r = $('calcResult');
+        if (!e || !r) return;
+        if (finalValue !== undefined) {
+            e.textContent = show(finalValue.exprText) + ' =';
+            r.textContent = finalValue.text;
+            fit(finalValue.text);
+            return;
+        }
+        e.textContent = show(expr);
+        var v = tryEval(expr);
+        var txt = expr === '' ? '0' : (v === null ? (expr.match(/[0-9.%]+$/) ? expr.match(/[0-9.%]+$/)[0] : '0') : fmt(v));
+        if (v !== null && !/[+\-*/%]/.test(expr.replace(/^-/, ''))) txt = fmt(parseFloat(expr));
+        r.textContent = txt;
+        fit(txt);
+    }
+
+    function press(k) {
+        if (/^[0-9]$/.test(k)) {
+            if (justEvaluated) { expr = ''; justEvaluated = false; }
+            var last = expr.match(/[0-9.]*$/)[0];
+            if (last === '0' && k === '0') return;
+            if (last === '0' && k !== '0') expr = expr.slice(0, -1);
+            if (expr.slice(-1) === '%') return;
+            expr += k;
+        } else if (k === '.') {
+            if (justEvaluated) { expr = ''; justEvaluated = false; }
+            var seg = expr.match(/[0-9.]*$/)[0];
+            if (seg.indexOf('.') !== -1) return;
+            if (expr.slice(-1) === '%') return;
+            expr += (seg === '' ? '0.' : '.');
+        } else if (isOp(k)) {
+            justEvaluated = false;
+            if (expr === '') { if (k === '-') expr = '-'; return; }
+            if (expr === '-') return;
+            var lc = expr.slice(-1);
+            if (isOp(lc)) {
+                if (expr.length === 1) return;
+                expr = expr.slice(0, -1) + k;
+            } else expr += k;
+        } else if (k === '%') {
+            if (/[0-9]$/.test(expr)) expr += '%';
+            justEvaluated = false;
+        } else if (k === 'DEL') {
+            if (justEvaluated) { expr = ''; justEvaluated = false; }
+            else expr = expr.slice(0, -1);
+        } else if (k === 'C') {
+            expr = ''; justEvaluated = false;
+        } else if (k === 'NEG') {
+            var m = /(\d+\.?\d*|\.\d+)%*$/.exec(expr);
+            if (!m) return;
+            var st = m.index, prev = expr[st - 1];
+            if (st === 0) expr = '-' + expr;
+            else if (prev === '-') {
+                if (st - 1 === 0 || isOp(expr[st - 2])) expr = expr.slice(0, st - 1) + expr.slice(st);
+                else expr = expr.slice(0, st - 1) + '+' + expr.slice(st);
+            } else if (prev === '+') expr = expr.slice(0, st - 1) + '-' + expr.slice(st);
+            else expr = expr.slice(0, st) + '-' + expr.slice(st);
+            justEvaluated = false;
+        } else if (k === '=') {
+            if (expr === '') return;
+            var v = tryEval(expr);
+            if (v === null) {
+                var r2 = $('calcResult');
+                if (r2) { r2.textContent = 'Error'; fit('Error'); }
+                return;
+            }
+            var text = fmt(v);
+            var shown = expr;
+            // keep the plain number so the next operation can continue from it
+            expr = String(parseFloat(v.toPrecision(12)));
+            if (expr.indexOf('e') !== -1) expr = String(v);
+            justEvaluated = true;
+            render({ exprText: shown, text: text });
+            return;
+        }
+        render();
+    }
+
+    function onKey(e) {
+        var modal = $('calcModal');
+        if (!modal || !modal.classList.contains('open')) return;
+        var k = e.key;
+        if (k === 'Escape') { closeCalculator(); e.preventDefault(); return; }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[0-9]$/.test(k) || k === '.' || isOp(k)) { press(k); e.preventDefault(); }
+        else if (k === ',') { press('.'); e.preventDefault(); }
+        else if (k === 'x' || k === 'X') { press('*'); e.preventDefault(); }
+        else if (k === '%') { press('%'); e.preventDefault(); }
+        else if (k === 'Enter' || k === '=') { press('='); e.preventDefault(); }
+        else if (k === 'Backspace') { press('DEL'); e.preventDefault(); }
+        else if (k === 'Delete' || k === 'c' || k === 'C') { press('C'); e.preventDefault(); }
+    }
+
+    window.openCalculator = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        try { if (typeof closeSidebar === 'function') closeSidebar(); } catch (e) {}
+        var modal = $('calcModal');
+        if (!modal) return;
+        modal.classList.add('open');
+        render();
+    };
+    window.closeCalculator = function () {
+        var modal = $('calcModal');
+        if (modal) modal.classList.remove('open');
+    };
+
+    var keys = $('calcKeys');
+    if (keys) keys.addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-k]');
+        if (b) press(b.getAttribute('data-k'));
+    });
+    document.addEventListener('keydown', onKey);
+})();
+</script>
+
+<!-- =====================================================================
+     PWA UPDATE SYSTEM
+       - registers the service worker
+       - notices a new deployment (new sw.js bytes -> waiting worker)
+       - lights the dot on the sidebar link right away
+       - shows the gold banner a few minutes after detecting it
+       - "Check for updates" asks the browser to look right now
+       - "Update now" activates the waiting worker and reloads once
+     Bump SW_URL's ?v= number whenever you bump CACHE_NAME in sw.js.
+     ===================================================================== -->
+<script>
+(function () {
+    'use strict';
+
+    var SW_URL = '/sw.js?v=124';
+    var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
+    var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
+    var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus
+    var REMIND_AFTER_DISMISS_MS = 15 * 60 * 1000;
+    var DETECT_KEY = 'ox_update_detected_at';
+
+    var reg = null;
+    var updateReady = false;
+    var updating = false;
+    var reloading = false;
+    var checking = false;
+    var lastCheckAt = 0;
+    var bannerTimer = null, remindTimer = null, progressTimer = null, failTimer = null;
+
+    function $(id) { return document.getElementById(id); }
+    function notify(opts) { try { if (window.Notifications) window.Notifications.add(opts); } catch (e) {} }
+
+    function setLinkState(state) {
+        var link = $('check-updates-link'), label = $('check-updates-label'), dot = $('update-dot');
+        if (!link || !label || !dot) return;
+        link.classList.toggle('has-update', state === 'ready');
+        link.classList.toggle('is-checking', state === 'checking');
+        dot.classList.toggle('show', state === 'ready');
+        label.textContent =
+            state === 'checking' ? 'Checking…' :
+            state === 'ready'    ? 'Update available' :
+            state === 'uptodate' ? 'Up to date ✓' :
+                                   'Check for updates';
+    }
+    function restingState() { setLinkState(updateReady ? 'ready' : 'idle'); }
+
+    function showBanner() {
+        var b = $('pwa-update-banner');
+        if (b && updateReady && !updating) b.classList.add('show');
+    }
+    function hideBanner() {
+        var b = $('pwa-update-banner');
+        if (b) b.classList.remove('show');
+    }
+
+    function markUpdateReady(showNow) {
+        var firstTime = !updateReady;
+        updateReady = true;
+
+        var detectedAt = 0;
+        try { detectedAt = parseInt(localStorage.getItem(DETECT_KEY) || '0', 10) || 0; } catch (e) {}
+        if (!detectedAt) {
+            detectedAt = Date.now();
+            try { localStorage.setItem(DETECT_KEY, String(detectedAt)); } catch (e) {}
+        }
+
+        setLinkState('ready');
+
+        if (firstTime) {
+            notify({
+                id: 'oxUpdate', type: 'info',
+                title: 'Update available',
+                message: 'A new version is ready. Tap Update now when you are ready.',
+                persistent: true, silent: true,
+                action: { label: 'Update now', callback: 'pwaOpenUpdateModal()' }
+            });
+        }
+
+        clearTimeout(bannerTimer);
+        if (showNow) { showBanner(); return; }
+        var wait = Math.max(0, BANNER_DELAY_MS - (Date.now() - detectedAt));
+        bannerTimer = setTimeout(showBanner, wait);
+    }
+
+    function clearStaleUpdateState() {
+        updateReady = false;
+        try { localStorage.removeItem(DETECT_KEY); } catch (e) {}
+        try { if (window.Notifications) window.Notifications.remove('oxUpdate'); } catch (e) {}
+        setLinkState('idle');
+    }
+
+    // ---------- modal ----------
+    function setProgress(p) { var b = $('pwa-modal-progress-bar'); if (b) b.style.width = p + '%'; }
+    function setModalText(title, text) {
+        var t = $('pwa-modal-title'), x = $('pwa-modal-text');
+        if (t) t.textContent = title;
+        if (x) x.textContent = text;
+    }
+    function stopTimers() { clearInterval(progressTimer); clearTimeout(failTimer); }
+
+    function finishAndReload() {
+        if (reloading) return;
+        reloading = true;
+        stopTimers();
+        setProgress(100);
+        var m = $('pwa-update-modal');
+        if (m) { m.classList.remove('has-error'); m.classList.add('open', 'is-done'); }
+        setModalText('Update installed', 'Restarting the app…');
+        try { localStorage.removeItem(DETECT_KEY); } catch (e) {}
+        setTimeout(function () { window.location.reload(); }, 900);
+    }
+    function failUpdate() {
+        stopTimers();
+        updating = false;
+        var m = $('pwa-update-modal');
+        if (m) m.classList.add('has-error');
+        setModalText('Update is taking longer than expected', 'You can reload now to finish installing it.');
+    }
+
+    window.pwaOpenUpdateModal = function () {
+        var m = $('pwa-update-modal');
+        if (!m) return;
+        hideBanner();
+        m.classList.remove('is-done', 'has-error');
+        m.classList.add('open');
+        setModalText('Installing update…', "Please wait, we're preparing the new version.");
+        setProgress(8);
+        updating = true;
+
+        var p = 8;
+        clearInterval(progressTimer);
+        progressTimer = setInterval(function () {
+            p = Math.min(88, p + Math.random() * 9 + 3);
+            setProgress(p);
+        }, 500);
+        clearTimeout(failTimer);
+        failTimer = setTimeout(function () { if (!reloading) failUpdate(); }, 12000);
+
+        var w = reg && reg.waiting;
+        if (w) w.postMessage({ type: 'SKIP_WAITING' });
+        else setTimeout(finishAndReload, 600);   // nothing waiting: a reload picks up the latest
+    };
+    window.pwaCloseUpdateModal = function () {
+        var m = $('pwa-update-modal');
+        if (m) m.classList.remove('open', 'has-error', 'is-done');
+        stopTimers();
+        updating = false;
+    };
+    window.pwaModalBackdropClick = function () {
+        var m = $('pwa-update-modal');
+        if (m && m.classList.contains('has-error')) window.pwaCloseUpdateModal();
+    };
+    window.pwaManualReload = function () {
+        reloading = true;
+        window.location.reload();
+    };
+    window.pwaDismissBanner = function () {
+        hideBanner();
+        clearTimeout(remindTimer);
+        remindTimer = setTimeout(function () { if (updateReady && !updating) showBanner(); }, REMIND_AFTER_DISMISS_MS);
+    };
+
+    // ---------- checking ----------
+    function waitForInstall(worker, ms) {
+        return new Promise(function (resolve) {
+            if (!worker || worker.state !== 'installing') return resolve();
+            var t = setTimeout(resolve, ms);
+            worker.addEventListener('statechange', function h() {
+                if (worker.state !== 'installing') {
+                    clearTimeout(t);
+                    worker.removeEventListener('statechange', h);
+                    resolve();
+                }
+            });
+        });
+    }
+    function currentVersionLabel() {
+        try {
+            var w = reg && (reg.active || reg.waiting || reg.installing);
+            var m = w && /[?&]v=([^&]+)/.exec(w.scriptURL);
+            return m ? 'v' + m[1] : '';
+        } catch (e) { return ''; }
+    }
+    function silentCheck() {
+        if (!reg || !navigator.onLine || updating || checking) return;
+        lastCheckAt = Date.now();
+        reg.update().catch(function () {});
+    }
+
+    window.pwaCheckForUpdates = async function () {
+        if (!('serviceWorker' in navigator)) {
+            notify({ type: 'warning', title: 'Updates not supported', message: 'This browser does not support app updates.', persistent: false, duration: 5000 });
+            return;
+        }
+        if (checking) return;
+        if (!navigator.onLine) {
+            notify({ type: 'warning', title: 'You are offline', message: 'Connect to the internet to check for updates.', persistent: false, duration: 5000 });
+            return;
+        }
+        if (updateReady) { markUpdateReady(true); return; }   // already found one: show the banner now
+
+        checking = true;
+        setLinkState('checking');
+        try {
+            if (!reg) reg = await navigator.serviceWorker.getRegistration();
+            if (!reg) throw new Error('not registered');
+            await reg.update();
+            if (reg.installing) await waitForInstall(reg.installing, 15000);
+            if (reg.waiting && navigator.serviceWorker.controller) {
+                markUpdateReady(true);
+            } else {
+                setLinkState('uptodate');
+                setTimeout(restingState, 2500);
+                var v = currentVersionLabel();
+                notify({ id: 'oxUpdateCheck', type: 'success', title: 'You are up to date', message: v ? ('Running the latest version (' + v + ').') : 'Running the latest version.', persistent: false, duration: 5000 });
+            }
+        } catch (err) {
+            restingState();
+            notify({ type: 'error', title: 'Update check failed', message: 'Could not reach the server. Try again in a moment.', persistent: false, duration: 6000 });
+        } finally {
+            checking = false;
+        }
+    };
+
+    // ---------- init ----------
+    function init() {
+        if (!('serviceWorker' in navigator)) return;
+
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (updating && !reloading) finishAndReload();
+        });
+
+        navigator.serviceWorker.register(SW_URL).then(function (r) {
+            reg = r;
+            console.log('✅ Service Worker registered (v' + (/[?&]v=([^&]+)/.exec(SW_URL) || [])[1] + ')');
+
+            r.addEventListener('updatefound', function () {
+                var nw = r.installing;
+                if (!nw) return;
+                nw.addEventListener('statechange', function () {
+                    if (nw.state === 'installed' && navigator.serviceWorker.controller) markUpdateReady(false);
+                });
+            });
+
+            if (r.waiting && navigator.serviceWorker.controller) markUpdateReady(false);
+            else if (!r.installing) clearStaleUpdateState();
+        }).catch(function (err) {
+            console.log('❌ SW registration failed:', err);
+        });
+
+        setInterval(silentCheck, CHECK_EVERY_MS);
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > FOCUS_CHECK_GAP_MS) silentCheck();
+        });
+    }
+
+    init();
+})();
+</script>
+
+<!-- =====================================================================
+     PAGE NAVIGATION "PLEASE WAIT" SPINNER
+       - shows a gold spinner card + top progress bar when a link opens
+         another page (only if the page takes longer than 150 ms)
+       - defines window.oxShowOpening / window.oxHideOpening
+       - always hides itself on page load, back/forward, or after 20 s
+     ===================================================================== -->
+<script>
+(function () {
+    'use strict';
+
+    var loader = null, bar = null, titleEl = null;
+    var showTimer = null, safetyTimer = null;
+    var SHOW_DELAY_MS = 150;      // quick pages never flash the spinner
+    var SAFETY_HIDE_MS = 20000;   // never leave it stuck if navigation fails
+
+    function els() {
+        if (!loader) loader = document.getElementById('ox-nav-loader');
+        if (!bar) bar = document.getElementById('ox-nav-bar');
+        if (!titleEl) titleEl = document.getElementById('oxNavTitle');
+        return !!loader;
+    }
+
+    function show(label) {
+        if (!els()) return;
+        if (titleEl) titleEl.textContent = label || 'Opening page…';
+        if (bar) { bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); }
+        clearTimeout(showTimer);
+        showTimer = setTimeout(function () { loader.classList.add('show'); }, SHOW_DELAY_MS);
+        clearTimeout(safetyTimer);
+        safetyTimer = setTimeout(hide, SAFETY_HIDE_MS);
+    }
+
+    function hide() {
+        clearTimeout(showTimer);
+        clearTimeout(safetyTimer);
+        if (!els()) return;
+        loader.classList.remove('show');
+        if (bar) { bar.classList.remove('run'); bar.style.width = '0'; setTimeout(function () { if (bar) bar.style.width = ''; }, 50); }
+    }
+
+    // Already referenced by the Settings link in the sidebar.
+    window.oxShowOpening = function (label) { show(label); };
+    window.oxHideOpening = hide;
+
+    // Should this click trigger a real page navigation?
+    function isNavigation(a, e) {
+        if (!a) return false;
+        var href = a.getAttribute('href');
+        if (!href || href === '#' || href.charAt(0) === '#') return false;
+        if (/^(javascript:|mailto:|tel:|blob:|data:)/i.test(href)) return false;
+        if (a.hasAttribute('download')) return false;
+        if (a.target && a.target !== '_self') return false;
+        if (e.defaultPrevented) return false;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return false;
+        if (a.id === 'check-updates-link' || a.id === 'forceRefreshBtn') return false;
+        var url;
+        try { url = new URL(a.href, location.href); } catch (err) { return false; }
+        if (url.origin !== location.origin) return false;
+        // same page, only the hash differs
+        if (url.pathname === location.pathname && url.search === location.search) return false;
+        return true;
+    }
+
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
+        if (!isNavigation(a, e)) return;
+        // let other click handlers run first (some call preventDefault)
+        setTimeout(function () {
+            if (e.defaultPrevented) return;
+            var label = (a.textContent || '').replace(/\s+/g, ' ').trim();
+            show(label ? 'Opening ' + label + '…' : 'Opening page…');
+            try { if (typeof closeSidebar === 'function') closeSidebar(); } catch (err) {}
+        }, 0);
+    }, false);
+
+    // Hide whenever a page is (re)shown: first load, back/forward cache, tab restore.
+    window.addEventListener('pageshow', hide);
+    window.addEventListener('load', hide);
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') hide();
+    });
+
+    // Typed URL, reload or a script redirect: run the top bar as the page unloads.
+    window.addEventListener('beforeunload', function () {
+        if (!els()) return;
+        if (bar) { bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); }
+    });
+})();
 </script>
 </body>
 </html>
