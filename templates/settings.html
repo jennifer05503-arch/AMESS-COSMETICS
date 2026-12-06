@@ -173,7 +173,6 @@
                            value="10">
                 </div>
                 <div class="md:col-span-2 flex flex-wrap gap-2">
-                    <!-- SAFE JINJA REPLACE FIX -->
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
                             data-value="2">{{ t('settings.low_stock.preset')|replace('{n}', '2') }}</button>
                     <button type="button" class="preset-threshold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg text-sm"
@@ -295,11 +294,6 @@
 
     </div><!-- /settings form card -->
 
-    {# ============================================================
-       SHOP SETTINGS (admin only) — categories + customer receipt
-       Developer info ("Powered by") is locked to the sysadmin
-       (oxbee) only. Normal admins see it read-only.
-       ============================================================ #}
     {% if is_admin %}
     <div id="shopSettings" data-no-cat-swap class="space-y-6">
 
@@ -476,7 +470,6 @@
 </style>
 
 <script>
-    /* All server values read from #settingsPageData — no Jinja here. */
     (function () {
         var _pd = document.getElementById('settingsPageData');
         if (!_pd) return;
@@ -649,9 +642,6 @@
                 status.textContent = T.save_ok;
                 status.className = 'text-sm text-green-500';
 
-                /* LIVE_APPLY — flip theme / font / currency immediately, no reload.
-                   This bypasses the SW cache entirely: the current page just
-                   reflects the new values in place. */
                 if (typeof window.applyAppSettings === 'function') {
                     window.applyAppSettings(settings);
                 } else {
@@ -663,8 +653,6 @@
                     localStorage.setItem('ox_app_lang', settings.language);
                 } catch (e) {}
 
-                /* No reload — theme is already applied. Fade the status out
-                   after 2s so the page doesn't sit with "Saved ✓" forever. */
                 setTimeout(function () {
                     status.classList.add('hidden');
                 }, 2000);
@@ -701,12 +689,6 @@
         window.addEventListener('offline', renderOnline);
     })();
 
-    /* ============================================================
-       FILL_SW_VERSION — show the Service Worker version currently
-       controlling the page. Reads it from the SW scriptURL
-       (e.g. /sw.js?v=119). If a new SW is waiting, appends
-       "(update ready)" in gold so users see the pending state.
-       ============================================================ */
     (function fillSWVersion() {
         var el = document.getElementById('swVersionDisplay');
         if (!el) return;
@@ -750,7 +732,6 @@
 </script>
 
 {% if is_admin %}
-<!-- ============ SHOP SETTINGS (categories + receipt) ============ -->
 <script>
 (function () {
     'use strict';
@@ -861,8 +842,6 @@
         .then(function (res) {
             if (!res.ok || !res.j.success) throw new Error((res.j && res.j.error) || 'Save failed');
 
-            /* APPLY_LIVE_CAT_LABELS — update the sidebar label + CAT_LABELS map
-               immediately so the user sees the change without leaving the page. */
             try {
                 window.CAT_LABELS = window.CAT_LABELS || {};
                 window.CAT_LABELS.al = c1;
@@ -881,18 +860,11 @@
                 }
             } catch (e) {}
 
-            /* NO PAGE RELOAD — the sidebar label is already updated live above,
-               the receipt preview updates on every keystroke, and every other
-               page (products, sales, purchases) picks up the new labels from
-               the server on the next navigation. A reload here was racing with
-               the SW controllerchange reload and blanking the page. */
             say('Saved ✓');
             try { Notifications.success('Shop settings saved', 'Category names and receipt details updated.'); } catch (e) {}
 
-            /* Re-enable the button (previously only re-enabled in .catch) */
             btn.disabled = false;
 
-            /* Clear the "Saved ✓" message after 2 seconds */
             setTimeout(function () {
                 var m = $('ssMsg');
                 if (m && m.textContent === 'Saved ✓') m.textContent = '';
