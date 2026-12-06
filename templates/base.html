@@ -51,8 +51,6 @@
     </style>
 
     <script>
-        /* All server values come from data-* attributes on <html>.
-           Nothing here contains Jinja, so VS Code sees no red errors. */
         (function () {
             var root = document.documentElement;
 
@@ -95,8 +93,6 @@
                 if (size)   document.documentElement.setAttribute('data-font-size', size);
                 if (family) document.documentElement.setAttribute('data-font-family', family);
             };
-            /* LIVE_SETTINGS_APPLY — called from /settings after a successful save
-               so the theme/font/currency change is visible instantly, no reload. */
             window.applyAppSettings = function (s) {
                 if (!s) return;
                 try {
@@ -139,8 +135,12 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js?v=120')
-                .then(() => console.log('✅ Service Worker registered (v120)'))
+            // Bumped to v121 to force a fresh SW download and clear old broken caches
+            navigator.serviceWorker.register('/sw.js?v=121')
+                .then(reg => {
+                    console.log('✅ Service Worker registered (v121)');
+                    reg.update(); // Force check immediately
+                })
                 .catch(err => console.log('❌ SW registration failed:', err));
         }
     </script>
@@ -431,8 +431,6 @@
     </style>
 
     <script>
-        /* CAT_LABELS — read from data-* attributes on <html>.
-           No Jinja inside this block, so no red VS Code errors. */
         (function () {
             var root = document.documentElement;
             var al = (root.getAttribute('data-cat-al') || 'Accessories').trim();
@@ -446,21 +444,7 @@
         })();
     </script>
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         CAT LABELS REWRITER — rewrites "Accessories/Screens" -> custom
-         names on every page (server-rendered AND dynamically added).
-         Reads window.CAT_LABELS which was set by the block above.
-         Opt out with data-no-cat-swap on any element.
-         ═══════════════════════════════════════════════════════════════ -->
     <script src="{{ url_for('static', filename='js/cat_labels.js') }}"></script>
-
-    <style>
-        body { opacity: 0; transition: opacity 0.15s ease-out; }
-        body.app-loaded { opacity: 1; }
-    </style>
-    <script>
-        window.addEventListener('load', function () { document.body.classList.add('app-loaded'); });
-    </script>
 
     <!-- ============================================================
          PWA UPDATE — banner + modal styles
@@ -726,9 +710,7 @@
 </head>
 <body>
 
-<!-- ============================================================ -->
-<!-- PWA UPDATE BANNER                                            -->
-<!-- ============================================================ -->
+<!-- PWA UPDATE BANNER -->
 <div id="pwa-update-banner" role="alert" aria-live="polite">
     <span class="pwa-ub-icon">✦</span>
     <div class="pwa-ub-text">
@@ -739,9 +721,7 @@
     <button class="pwa-ub-close" onclick="pwaDismissBanner()" aria-label="Dismiss">&times;</button>
 </div>
 
-<!-- ============================================================ -->
-<!-- PWA UPDATE MODAL                                             -->
-<!-- ============================================================ -->
+<!-- PWA UPDATE MODAL -->
 <div id="pwa-update-modal" role="dialog" aria-modal="true" aria-labelledby="pwa-modal-title">
     <div class="pwa-modal-backdrop" onclick="pwaModalBackdropClick(event)"></div>
     <div class="pwa-modal-card">
@@ -2042,7 +2022,6 @@ window.calcPress = calcPress;
     };
 
     window.pwaCloseUpdateModal = function () {
-        /* Only allow closing before we've started applying */
         if (modalState === 'preparing' || modalState === 'idle' || modalState === 'error') {
             if (modal) modal.classList.remove('open', 'has-error', 'is-done');
             modalState = 'idle';
@@ -2065,7 +2044,6 @@ window.calcPress = calcPress;
         if (!modal) return;
 
         if (!newWorker) {
-            /* No pending worker → probably already up to date */
             modalState = 'error';
             modal.classList.add('open', 'has-error');
             setModalTitle('Already up to date');
@@ -2088,7 +2066,6 @@ window.calcPress = calcPress;
         setModalText('Preparing the new version of AMESS POS.');
         setProgress(15);
 
-        /* Slight delay so the "Preparing" frame is visible */
         setTimeout(function () {
             if (modalState !== 'preparing') return;
             modalState = 'applying';
@@ -2107,7 +2084,6 @@ window.calcPress = calcPress;
                 return;
             }
 
-            /* Fallback: if controllerchange hasn't fired in 6s, show manual reload */
             setTimeout(function () {
                 if (!refreshing && modalState === 'applying') {
                     modalState = 'error';
@@ -2153,7 +2129,6 @@ window.calcPress = calcPress;
         }
     };
 
-    /* Detect waiting SW that already exists on page load */
     navigator.serviceWorker.ready.then(function (reg) {
         if (reg.waiting && navigator.serviceWorker.controller) {
             newWorker = reg.waiting;
@@ -2172,7 +2147,6 @@ window.calcPress = calcPress;
         });
     });
 
-    /* When the new SW takes over, complete the flow */
     navigator.serviceWorker.addEventListener('controllerchange', function () {
         if (!newWorker) return;
         refreshing = true;
@@ -2183,20 +2157,19 @@ window.calcPress = calcPress;
             setModalText('Restarting with the new version…');
             setProgress(100);
         }
-        /* Tiny pause so the check mark is visible */
         setTimeout(function () {
             try { window.location.reload(true); }
             catch (e) { window.location.reload(); }
         }, 500);
     });
 
-    /* Background poll for updates — hourly + on focus */
+    // 15 second poll for updates
     setInterval(async function () {
         try {
             var reg = await navigator.serviceWorker.getRegistration();
             if (reg) await reg.update();
         } catch (e) {}
-    }, 60 * 60 * 1000);
+    }, 15000);
 
     window.addEventListener('focus', async function () {
         try {
@@ -2205,7 +2178,6 @@ window.calcPress = calcPress;
         } catch (e) {}
     });
 
-    /* Esc closes the modal if it's still in a closable state */
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && modal && modal.classList.contains('open')) {
             window.pwaCloseUpdateModal();
