@@ -54,6 +54,7 @@ body.dark-theme .pp-offline { background: #4A1B1B; border-color: #7A2A2A; color:
 /* ---------- Buttons ---------- */
 .pp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 16px; border: 1px solid transparent; border-radius: 10px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: filter 0.15s, box-shadow 0.15s, background 0.15s, transform 0.1s; white-space: nowrap; text-decoration: none; line-height: 1.2; }
 .pp-btn:active { transform: scale(0.97); }
+.pp-btn:disabled { opacity: 0.6; cursor: not-allowed; pointer-events: none; }
 .pp-btn--sm { padding: 6px 11px; font-size: 0.78rem; }
 .pp-btn--gold { background: var(--gold-gradient); color: var(--text-on-gold); }
 .pp-btn--gold:hover { filter: brightness(1.07); box-shadow: 0 4px 12px rgba(200, 162, 74, 0.4); }
@@ -186,8 +187,20 @@ body.dark-theme .v-warn { color: #F0CC6A !important; }
 .pp-link { background: none; border: 0; color: var(--gold-deep); text-decoration: underline; cursor: pointer; font-size: 0.82rem; font-weight: 600; }
 body.dark-theme .pp-link { color: var(--gold-light); }
 
+/* ---------- Busy overlay (blocks clicks while a purchase is saving) ---------- */
+.pp-busy { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 8, 4, 0.6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 16px; cursor: progress; animation: ppFade 0.15s ease; }
+.pp-busy__box { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-top: 4px solid var(--gold); border-radius: 18px; padding: 26px 34px; min-width: 250px; max-width: 360px; text-align: center; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pp-busy__spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--border-color); border-top-color: var(--gold); animation: ppSpin 0.8s linear infinite; }
+.pp-busy__check { width: 42px; height: 42px; border-radius: 50%; background: var(--success); color: #fff; font-size: 1.5rem; font-weight: 700; line-height: 42px; animation: ppPop 0.25s ease; }
+.pp-busy__check.is-error { background: var(--danger); }
+.pp-busy__text { font-size: 1.02rem; font-weight: 700; }
+.pp-busy__sub { font-size: 0.76rem; color: var(--text-light); }
+@keyframes ppSpin { to { transform: rotate(360deg); } }
+@keyframes ppPop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ppFade { from { opacity: 0; } to { opacity: 1; } }
+
 /* ---------- Toast ---------- */
-#ppToasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 950; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+#ppToasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1100; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
 .pp-toast { background: #16120B; color: #EFE6D0; border: 1px solid rgba(200, 162, 74, 0.45); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 14px; font-size: 0.86rem; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4); animation: ppIn 0.25s ease; pointer-events: auto; }
 .pp-toast--ok { border-left-color: var(--success); }
 .pp-toast--warn { border-left-color: var(--warning); }
@@ -479,6 +492,16 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         </div>
     </div>
 
+    <!-- BUSY OVERLAY: shown while a purchase is being saved (blocks double clicks) -->
+    <div id="busyOverlay" class="pp-busy hidden" role="alertdialog" aria-live="assertive" aria-busy="true" aria-labelledby="busyText">
+        <div class="pp-busy__box">
+            <div id="busySpinner" class="pp-busy__spinner"></div>
+            <div id="busyCheck" class="pp-busy__check hidden">✓</div>
+            <div id="busyText" class="pp-busy__text">Adding your purchase…</div>
+            <div id="busySub" class="pp-busy__sub">Please wait, don't click again.</div>
+        </div>
+    </div>
+
     <div id="ppToasts" aria-live="polite"></div>
 </div>
 
@@ -544,6 +567,46 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         }, type === 'err' ? 6500 : 3800);
     }
 
+    // ============================================================
+    // BUSY OVERLAY — blocks the whole page while something is saving
+    // so a second click can never create a duplicate purchase.
+    // ============================================================
+    var busyHideTimer = null;
+    var busyShownAt = 0;
+
+    function showBusy(message, sub) {
+        var o = $('busyOverlay');
+        if (!o) return;
+        clearTimeout(busyHideTimer);
+        $('busyText').textContent = message || 'Please wait…';
+        $('busySub').textContent = sub || "Please wait, don't click again.";
+        $('busySpinner').classList.remove('hidden');
+        $('busyCheck').classList.add('hidden');
+        $('busyCheck').classList.remove('is-error');
+        o.classList.remove('hidden');
+        busyShownAt = Date.now();
+    }
+
+    // Keeps the overlay visible for a moment so the user always sees it,
+    // then shows a ✓ (or ✕) briefly before closing.
+    function finishBusy(ok, message) {
+        var o = $('busyOverlay');
+        if (!o || o.classList.contains('hidden')) return;
+        var MIN_SHOW = 700;   // overlay is always visible at least this long
+        var wait = Math.max(0, MIN_SHOW - (Date.now() - busyShownAt));
+        clearTimeout(busyHideTimer);
+        busyHideTimer = setTimeout(function () {
+            $('busySpinner').classList.add('hidden');
+            var chk = $('busyCheck');
+            chk.textContent = ok ? '✓' : '✕';
+            chk.classList.toggle('is-error', !ok);
+            chk.classList.remove('hidden');
+            $('busyText').textContent = message || (ok ? 'Done!' : 'Something went wrong');
+            $('busySub').textContent = '';
+            busyHideTimer = setTimeout(function () { o.classList.add('hidden'); }, ok ? 800 : 1200);
+        }, wait);
+    }
+
     // Real sold count comes from sales_items (API). Falls back to qty - remaining.
     function getRealSold(p) {
         if (p && typeof p.sold_quantity === 'number') return p.sold_quantity;
@@ -567,6 +630,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
     var editMode = false;
     var editBatchId = null;
     var isLoading = false;
+    var isSubmitting = false;      // true while a purchase is being saved (double-click guard)
     var urlActionsDone = false;
     var pendingUpdatePayload = null, pendingUpdateBatchId = null;
     var pendingCreatePayload = null, pendingCreateBatchId = null;
@@ -897,10 +961,14 @@ body.dark-theme .pp-link { color: var(--gold-light); }
     function closePendingModal() { $('pendingModal').classList.add('hidden'); }
 
     async function syncPendingItem(index) {
+        if (isSubmitting) return;
         var pending = await getPendingPurchases();
         var item = pending[index];
         if (!item) return;
         if (!confirm('Sync this ' + (item.type === 'add' ? 'addition' : 'update') + ' for "' + item.data.name + '"?')) return;
+        isSubmitting = true;
+        showBusy('Syncing purchase…');
+        var ok = false;
         try {
             var route = routePending(item);
             if (!route) throw new Error('Cannot route pending item: no numeric batch id');
@@ -909,6 +977,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             var data = await res.json();
             if (data.success) {
                 await getDb().pending_ops.delete(item.id);
+                ok = true;
                 toast('✅ ' + (item.type === 'add' ? 'Added' : 'Updated') + ' successfully!', 'ok');
                 await viewPendingPurchases();
                 loadPurchases(true);
@@ -917,29 +986,40 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             }
         } catch (error) {
             toast('❌ Failed to sync: ' + error.message, 'err');
+        } finally {
+            isSubmitting = false;
+            finishBusy(ok, ok ? 'Synced!' : 'Sync failed');
         }
     }
 
     async function syncAllPendingPurchases() {
+        if (isSubmitting) return;
         var pending = await getPendingPurchases();
         if (pending.length === 0) { toast('No pending items to sync.', 'warn'); return; }
         if (!confirm('Sync all ' + pending.length + ' pending purchase(s)?')) return;
+        isSubmitting = true;
+        showBusy('Syncing ' + pending.length + ' purchase(s)…');
         var ok = 0, fail = 0;
-        for (var i = 0; i < pending.length; i++) {
-            var item = pending[i];
-            try {
-                var route = routePending(item);
-                if (!route) { fail++; continue; }
-                var res = await fetch(route.url, { method: route.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item.data) });
-                if (res.ok) {
-                    var data = await res.json();
-                    if (data.success) { await getDb().pending_ops.delete(item.id); ok++; } else { fail++; }
-                } else { fail++; }
-            } catch (e) { fail++; }
+        try {
+            for (var i = 0; i < pending.length; i++) {
+                var item = pending[i];
+                try {
+                    var route = routePending(item);
+                    if (!route) { fail++; continue; }
+                    var res = await fetch(route.url, { method: route.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item.data) });
+                    if (res.ok) {
+                        var data = await res.json();
+                        if (data.success) { await getDb().pending_ops.delete(item.id); ok++; } else { fail++; }
+                    } else { fail++; }
+                } catch (e) { fail++; }
+            }
+            await viewPendingPurchases();
+            loadPurchases(true);
+            toast('✅ Synced: ' + ok + '  |  ❌ Failed: ' + fail, fail ? 'warn' : 'ok');
+        } finally {
+            isSubmitting = false;
+            finishBusy(fail === 0, fail === 0 ? 'All synced!' : ('Synced ' + ok + ', failed ' + fail));
         }
-        await viewPendingPurchases();
-        loadPurchases(true);
-        toast('✅ Synced: ' + ok + '  |  ❌ Failed: ' + fail, fail ? 'warn' : 'ok');
     }
 
     async function removePendingItem(index) {
@@ -1424,6 +1504,9 @@ body.dark-theme .pp-link { color: var(--gold-light); }
     }
 
     async function submitPurchase() {
+        // Ignore clicks while a save is already running
+        if (isSubmitting) return;
+
         var payload = {
             name: $('name').value.trim(),
             brand: $('brand').value.trim(),
@@ -1484,7 +1567,41 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         await doSubmitPurchase(payload, editMode ? 'update' : 'add', editBatchId);
     }
 
+    // Wrapper: locks the page + shows the overlay BEFORE any async work starts,
+    // so a second click can never reach the save logic (no duplicate purchases).
     async function doSubmitPurchase(payload, actionType, batchId) {
+        if (isSubmitting) return;
+        isSubmitting = true;
+
+        var submitBtn = $('submitBtn'), cancelBtn = $('cancelBtn');
+        if (submitBtn) submitBtn.disabled = true;
+        if (cancelBtn) cancelBtn.disabled = true;
+
+        var busyMsg = actionType === 'add' ? 'Adding your purchase…'
+                    : actionType === 'create' ? 'Creating new batch…'
+                    : 'Updating your purchase…';
+        var doneMsg = actionType === 'add' ? 'Purchase added!'
+                    : actionType === 'create' ? 'New batch created!'
+                    : 'Purchase updated!';
+        showBusy(busyMsg);
+
+        var ok = false;
+        try {
+            ok = await doSubmitPurchaseInner(payload, actionType, batchId);
+        } catch (e) {
+            console.error('Unexpected save error:', e);
+            toast('Error saving purchase: ' + (e && e.message ? e.message : e), 'err');
+            ok = false;
+        } finally {
+            isSubmitting = false;
+            if (submitBtn) submitBtn.disabled = false;
+            if (cancelBtn) cancelBtn.disabled = false;
+            finishBusy(ok, ok ? doneMsg : 'Could not save purchase');
+        }
+    }
+
+    // Returns true when the purchase was saved (online or queued offline), false on error.
+    async function doSubmitPurchaseInner(payload, actionType, batchId) {
         // Stamp the user's explicit choice on the payload before it is queued
         if (actionType === 'update') {
             payload.update_mode = 'update';
@@ -1558,11 +1675,11 @@ body.dark-theme .pp-link { color: var(--gold-light); }
                 resetForm();
                 loadPurchases();
                 refreshPendingCount();
-                return;
+                return true;
             } catch (err) {
                 console.error('Dexie write error:', err);
                 toast('Error saving locally: ' + err.message, 'err');
-                return;
+                return false;
             }
         }
 
@@ -1585,8 +1702,10 @@ body.dark-theme .pp-link { color: var(--gold-light); }
                 toast(editMode ? '✅ ' + catSingular() + ' purchase updated!' : '✅ ' + catSingular() + ' purchase added!', 'ok');
                 resetForm();
                 loadPurchases(false);
+                return true;
             } else {
                 toast('Error: ' + data.error, 'err');
+                return false;
             }
         } catch (error) {
             console.warn('Network error, saving purchase offline:', error);
@@ -1605,6 +1724,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             toast('⚠️ You are offline. Purchase saved locally and will be synced later.', 'warn');
             resetForm();
             loadPurchases();
+            return true;
         }
     }
 
@@ -1824,8 +1944,9 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         $('updateModeUpdateBtn').addEventListener('click', function () {
             $('updateModeModal').classList.add('hidden');
             if (pendingUpdatePayload && pendingUpdateBatchId) {
-                doSubmitPurchase(pendingUpdatePayload, 'update', pendingUpdateBatchId);
+                var pl = pendingUpdatePayload, bid = pendingUpdateBatchId;
                 pendingUpdatePayload = null; pendingUpdateBatchId = null;
+                doSubmitPurchase(pl, 'update', bid);
             }
         });
         $('updateModeCreateBtn').addEventListener('click', function () {
@@ -1844,9 +1965,11 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             var keepSold = $('keepSoldWithOld').checked;
             $('createBatchModal').classList.add('hidden');
             if (pendingCreatePayload && pendingCreateBatchId) {
-                pendingCreatePayload.keep_sold_with_old = keepSold;
-                doSubmitPurchase(pendingCreatePayload, 'create', pendingCreateBatchId);
+                var pl = pendingCreatePayload, bid = pendingCreateBatchId;
+                pl.keep_sold_with_old = keepSold;
                 pendingCreatePayload = null; pendingCreateBatchId = null;
+                pendingUpdatePayload = null; pendingUpdateBatchId = null;
+                doSubmitPurchase(pl, 'create', bid);
             }
         });
         $('createBatchCancelBtn').addEventListener('click', function () {
