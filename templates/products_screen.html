@@ -921,39 +921,60 @@ body.dark-theme .pd-group__chev { color: var(--gold-light); }
         if (!target) return;
 
         if (target.kind === 'product') {
+            var res = null;
             try {
-                var res = await fetch('/api/products/' + target.id + '?type=' + type, { method: 'DELETE' });
-                var data = await res.json();
-                if (data.success) {
-                    toast(catSingular() + ' product ' + (type === 'clean' ? 'permanently deleted.' : 'deleted. History kept.'), 'ok');
-                    closeDeleteModal();
-                    loadProducts();
-                } else {
-                    toast('Error: ' + data.error, 'err');
-                }
-            } catch (err) {
+                res = await fetch('/api/products/' + target.id + '?type=' + type, { method: 'DELETE' });
+            } catch (netErr) {
+                // Genuine network failure — queue it for the next sync
                 savePendingProductDeletion(target.id, type);
                 toast('You are offline. The deletion is saved and will apply when you reconnect.', 'warn');
                 closeDeleteModal();
                 loadProducts();
+                return;
             }
+
+            var data = null;
+            try { data = await res.json(); } catch (_) { data = null; }
+
+            if (!res.ok || !data || data.success !== true) {
+                var msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
+                toast('Delete failed: ' + msg, 'err');
+                // Leave the modal open so the user can retry or cancel
+                return;
+            }
+
+            toast(catSingular() + ' product ' + (type === 'clean' ? 'permanently deleted.' : 'deleted. History kept.'), 'ok');
+            closeDeleteModal();
+            loadProducts();
             return;
         }
 
-        var ok = 0, queued = 0;
+        var ok = 0, failed = 0, queued = 0, lastErr = '';
         for (var i = 0; i < target.ids.length; i++) {
+            var r = null;
             try {
-                var r = await fetch('/api/batches/' + target.ids[i] + '?type=' + type, { method: 'DELETE' });
-                if (r.ok) ok++;
-                else { var d = await r.json(); throw new Error(d.error || 'Unknown error'); }
-            } catch (err) {
+                r = await fetch('/api/batches/' + target.ids[i] + '?type=' + type, { method: 'DELETE' });
+            } catch (netErr) {
                 savePendingBatchDeletion(target.ids[i], type);
                 queued++;
+                continue;
+            }
+            if (r.ok) {
+                ok++;
+            } else {
+                failed++;
+                if (!lastErr) {
+                    try { var ed = await r.json(); lastErr = ed.error || ''; } catch (_) {}
+                }
             }
         }
         closeDeleteModal();
         closeBatchModal();
-        toast(ok + ' batch(es) deleted' + (queued ? ', ' + queued + ' saved to apply when you reconnect.' : '.'), queued ? 'warn' : 'ok');
+        var parts = [];
+        if (ok)     parts.push(ok + ' batch' + (ok !== 1 ? 'es' : '') + ' deleted');
+        if (failed) parts.push(failed + ' failed' + (lastErr ? ' (' + lastErr + ')' : ''));
+        if (queued) parts.push(queued + ' saved for when you reconnect');
+        toast(parts.join(', ') + '.', (failed || queued) ? 'warn' : 'ok');
         loadProducts();
     }
 

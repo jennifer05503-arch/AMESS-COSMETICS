@@ -1,6 +1,7 @@
 from database.db import get_connection
 from datetime import datetime
 
+
 # ---------------- RECALCULATE STOCK ----------------
 def recalc_stock(cursor, product_id):
     cursor.execute("""
@@ -18,7 +19,9 @@ def delete_batch(batch_id):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT product_id, quantity, remaining_quantity, cost_price, selling_price, discount FROM purchase_batches WHERE id = %s", (batch_id,))
+        cursor.execute(
+            "SELECT product_id, quantity, remaining_quantity, cost_price, selling_price, discount "
+            "FROM purchase_batches WHERE id = %s", (batch_id,))
         batch = cursor.fetchone()
         if not batch:
             conn.close()
@@ -30,12 +33,18 @@ def delete_batch(batch_id):
         if product:
             cursor.execute("""
                 INSERT INTO deleted_products
-                (name, brand, cost_price, selling_price, stock, category, discount, action, source, batch_id, batch_quantity, batch_remaining, product_id)
+                (name, brand, cost_price, selling_price, stock, category, discount,
+                 action, source, batch_id, batch_quantity, batch_remaining, product_id)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (product[0], product[1], cost_price, selling_price, batch_rem, product[2], discount, "BATCH DELETED", "batch", batch_id, batch_qty, batch_rem, product_id))
+            """, (product[0], product[1], cost_price, selling_price, batch_rem,
+                  product[2], discount, "BATCH DELETED", "batch",
+                  batch_id, batch_qty, batch_rem, product_id))
+
+        # ✅ Delete dependent claims first — claims.batch_id may be RESTRICT
+        cursor.execute("DELETE FROM claims WHERE batch_id = %s", (batch_id,))
 
         cursor.execute("DELETE FROM purchase_batches WHERE id = %s", (batch_id,))
-        new_stock = recalc_stock(cursor, product_id)
+        recalc_stock(cursor, product_id)
         conn.commit()
         conn.close()
         return True
@@ -50,7 +59,9 @@ def delete_batch_clean_all(batch_id):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT product_id, quantity, remaining_quantity, cost_price, selling_price, discount FROM purchase_batches WHERE id = %s", (batch_id,))
+        cursor.execute(
+            "SELECT product_id, quantity, remaining_quantity, cost_price, selling_price, discount "
+            "FROM purchase_batches WHERE id = %s", (batch_id,))
         batch = cursor.fetchone()
         if not batch:
             conn.close()
@@ -62,13 +73,19 @@ def delete_batch_clean_all(batch_id):
         if product:
             cursor.execute("""
                 INSERT INTO deleted_products
-                (name, brand, cost_price, selling_price, stock, category, discount, action, source, batch_id, batch_quantity, batch_remaining, product_id)
+                (name, brand, cost_price, selling_price, stock, category, discount,
+                 action, source, batch_id, batch_quantity, batch_remaining, product_id)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (product[0], product[1], cost_price, selling_price, batch_rem, product[2], discount, "PERMANENTLY DELETED", "batch", batch_id, batch_qty, batch_rem, product_id))
+            """, (product[0], product[1], cost_price, selling_price, batch_rem,
+                  product[2], discount, "PERMANENTLY DELETED", "batch",
+                  batch_id, batch_qty, batch_rem, product_id))
 
+        # ✅ Children first — claims, then sales_items, then the batch itself
+        cursor.execute("DELETE FROM claims WHERE batch_id = %s", (batch_id,))
         cursor.execute("DELETE FROM sales_items WHERE batch_id = %s", (batch_id,))
         cursor.execute("DELETE FROM purchase_batches WHERE id = %s", (batch_id,))
-        new_stock = recalc_stock(cursor, product_id)
+
+        recalc_stock(cursor, product_id)
         conn.commit()
         conn.close()
         return True
@@ -83,23 +100,42 @@ def delete_product_keep_history(product_id):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT name, brand, cost_price, selling_price, stock, category, discount FROM products WHERE id = %s", (product_id,))
+        cursor.execute(
+            "SELECT name, brand, cost_price, selling_price, stock, category, discount "
+            "FROM products WHERE id = %s", (product_id,))
         product = cursor.fetchone()
         if product:
-            cursor.execute("SELECT id, quantity, remaining_quantity, cost_price, selling_price, discount FROM purchase_batches WHERE product_id = %s", (product_id,))
+            cursor.execute(
+                "SELECT id, quantity, remaining_quantity, cost_price, selling_price, discount "
+                "FROM purchase_batches WHERE product_id = %s", (product_id,))
             batches = cursor.fetchall()
             for batch in batches:
                 batch_id, batch_qty, batch_rem, cost_price, selling_price, discount = batch
                 cursor.execute("""
                     INSERT INTO deleted_products
-                    (name, brand, cost_price, selling_price, stock, category, discount, action, source, batch_id, batch_quantity, batch_remaining, product_id)
+                    (name, brand, cost_price, selling_price, stock, category, discount,
+                     action, source, batch_id, batch_quantity, batch_remaining, product_id)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (product[0], product[1], cost_price, selling_price, batch_rem, product[2], discount, "BATCH DELETED", "product_delete", batch_id, batch_qty, batch_rem, product_id))
+                """, (product[0], product[1], cost_price, selling_price, batch_rem,
+                      product[5],  # ✅ was product[2] — that's cost_price, not category
+                      discount, "BATCH DELETED", "product_delete",
+                      batch_id, batch_qty, batch_rem, product_id))
             cursor.execute("""
-                INSERT INTO deleted_products 
-                (name, brand, cost_price, selling_price, stock, category, discount, action, source, product_id)
+                INSERT INTO deleted_products
+                (name, brand, cost_price, selling_price, stock, category, discount,
+                 action, source, product_id)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (*product, "PRODUCT DELETED", "product", product_id))
+
+        # ✅ Delete dependents BEFORE purchase_batches / products.
+        #    - claims: FK on batch_id (created elsewhere) blocks purchase_batches delete
+        #    - product_units: FK on product_id blocks products delete (SQLite)
+        cursor.execute(
+            "DELETE FROM claims WHERE batch_id IN "
+            "(SELECT id FROM purchase_batches WHERE product_id = %s)",
+            (product_id,))
+        cursor.execute("DELETE FROM product_units WHERE product_id = %s", (product_id,))
+
         cursor.execute("DELETE FROM purchase_batches WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM products WHERE id = %s", (product_id,))
         conn.commit()
@@ -115,17 +151,28 @@ def delete_product_clean_all(product_id):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT name, brand, cost_price, selling_price, stock, category, discount FROM products WHERE id = %s", (product_id,))
+        cursor.execute(
+            "SELECT name, brand, cost_price, selling_price, stock, category, discount "
+            "FROM products WHERE id = %s", (product_id,))
         product = cursor.fetchone()
         if product:
             cursor.execute("""
-                INSERT INTO deleted_products 
-                (name, brand, cost_price, selling_price, stock, category, discount, action, source, product_id)
+                INSERT INTO deleted_products
+                (name, brand, cost_price, selling_price, stock, category, discount,
+                 action, source, product_id)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (*product, "PERMANENTLY DELETED", "product", product_id))
-        cursor.execute("DELETE FROM purchase_batches WHERE product_id = %s", (product_id,))
+
+        # ✅ Children first — every FK that points at products/purchase_batches
+        cursor.execute(
+            "DELETE FROM claims WHERE batch_id IN "
+            "(SELECT id FROM purchase_batches WHERE product_id = %s)",
+            (product_id,))
+        cursor.execute("DELETE FROM product_units WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM sales_items WHERE product_id = %s", (product_id,))
+        cursor.execute("DELETE FROM purchase_batches WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM products WHERE id = %s", (product_id,))
+
         conn.commit()
         conn.close()
     except Exception as e:
@@ -156,19 +203,22 @@ def update_product(batch_id, name, brand, category, quantity, cost_price, discou
             raise ValueError("Batch not found")
         (product_id, old_qty, old_rem, old_cost, old_selling, old_disc,
          old_name, old_brand, old_category, old_source) = old
-        
-        # ✅ FIXED: Set source='batch' for batch updates
+
         cursor.execute("""
             INSERT INTO deleted_products
-            (name, brand, cost_price, selling_price, stock, category, discount, action, source, batch_id, batch_quantity, batch_remaining, product_id)
+            (name, brand, cost_price, selling_price, stock, category, discount,
+             action, source, batch_id, batch_quantity, batch_remaining, product_id)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """, (old_name, old_brand, old_cost, old_selling, old_rem, old_category, old_disc, "UPDATED", "batch", batch_id, old_qty, old_rem, product_id))
-        
+        """, (old_name, old_brand, old_cost, old_selling, old_rem, old_category, old_disc,
+              "UPDATED", "batch", batch_id, old_qty, old_rem, product_id))
+
         cursor.execute("""
             UPDATE purchase_batches
-            SET quantity = %s, remaining_quantity = %s, cost_price = %s, selling_price = %s, discount = %s, date = %s, action = %s, source = %s
+            SET quantity = %s, remaining_quantity = %s, cost_price = %s, selling_price = %s,
+                discount = %s, date = %s, action = %s, source = %s
             WHERE id = %s
-        """, (quantity, quantity, cost_price, selling_price, discount, datetime.now(), "updated", source, batch_id))
+        """, (quantity, quantity, cost_price, selling_price, discount,
+              datetime.now(), "updated", source, batch_id))
         cursor.execute("UPDATE products SET category = %s WHERE id = %s", (category, product_id))
         recalc_stock(cursor, product_id)
         conn.commit()
@@ -184,19 +234,15 @@ def get_all_products():
     """
     Get all products with their batches and claim information.
 
-    ✅ Stock is calculated from batches, not from products.stock
-    ✅ Shows products with zero stock (all batches depleted)
-    ✅ NEW: each batch carries `sold_quantity` — the true count from sales_items.
-           The frontend can now display "Sold" accurately without relying on
-           quantity − remaining_quantity arithmetic (which misleads on batches
-           whose stock was moved to a successor batch during a price/identity
-           update).
+    Stock is calculated from batches, not from products.stock.
+    Shows products with zero stock (all batches depleted).
+    Each batch carries `sold_quantity` — the true count from sales_items.
     """
     conn = get_connection()
     cursor = conn.cursor()
     try:
         cursor.execute("""
-            SELECT 
+            SELECT
                 p.id as product_id,
                 p.name,
                 p.brand,
@@ -214,10 +260,6 @@ def get_all_products():
                 COALESCE(pb.is_faulty, FALSE) as is_faulty,
                 COALESCE(pb.claimed_quantity, 0) as claimed_quantity,
                 COALESCE(c.claim_count, 0) as active_claims_qty,
-                -- ✅ NEW: real sold count from sales_items, so the UI shows
-                -- the actual number of units sold — not the arithmetic
-                -- (quantity − remaining) which is wrong for batches whose
-                -- stock was moved to a successor batch.
                 COALESCE((
                     SELECT SUM(si.quantity)
                     FROM sales_items si
@@ -227,29 +269,28 @@ def get_all_products():
             LEFT JOIN purchase_batches pb ON pb.product_id = p.id
             LEFT JOIN (
                 SELECT batch_id, SUM(quantity) as claim_count
-                FROM claims 
+                FROM claims
                 WHERE status = 'active'
                 GROUP BY batch_id
             ) c ON c.batch_id = pb.id
             WHERE EXISTS (
-                SELECT 1 FROM purchase_batches pb2 
+                SELECT 1 FROM purchase_batches pb2
                 WHERE pb2.product_id = p.id
             )
             AND NOT EXISTS (
-                SELECT 1 FROM deleted_products dp 
-                WHERE dp.product_id = p.id 
+                SELECT 1 FROM deleted_products dp
+                WHERE dp.product_id = p.id
                 AND dp.action IN ('PERMANENTLY DELETED', 'PRODUCT DELETED')
                 AND dp.source = 'product'
             )
             ORDER BY p.id ASC, pb.date ASC
         """)
-        
+
         rows = cursor.fetchall()
-        
-        # Group results by product
+
         products_dict = {}
         total_batches = 0
-        
+
         for r in rows:
             product_id = r[0]
             if product_id not in products_dict:
@@ -259,21 +300,20 @@ def get_all_products():
                     "brand": r[2] or "-",
                     "cost_price": r[3] or 0.0,
                     "selling_price": r[4] or 0.0,
-                    "stock": 0,  # ✅ Will be calculated from batches
+                    "stock": 0,
                     "category": r[5] or "-",
                     "discount": r[6] or 0.0,
                     "batches": [],
                     "total_claimed": 0
                 }
-            
-            # Add batch if it exists
-            if r[7] is not None:  # batch_id exists
+
+            if r[7] is not None:
                 total_batches += 1
                 active_claims = r[16] or 0
                 remaining_qty = int(r[9] or 0)
                 claimed_qty = r[15] or 0
-                sold_qty_real = int(r[17] or 0)  # ✅ NEW — real sold count
-                
+                sold_qty_real = int(r[17] or 0)
+
                 batch = {
                     "batch_id": r[7],
                     "quantity": int(r[8] or 0),
@@ -285,16 +325,15 @@ def get_all_products():
                     "is_faulty": r[14] or False,
                     "claimed_quantity": claimed_qty,
                     "active_claims": active_claims,
-                    "good_stock": remaining_qty - claimed_qty,  # ✅ Good stock per batch
-                    "sold_quantity": sold_qty_real              # ✅ NEW — true sold count
+                    "good_stock": remaining_qty - claimed_qty,
+                    "sold_quantity": sold_qty_real
                 }
                 products_dict[product_id]["batches"].append(batch)
-                products_dict[product_id]["stock"] += remaining_qty  # ✅ Calculate stock from batches
+                products_dict[product_id]["stock"] += remaining_qty
                 products_dict[product_id]["total_claimed"] += active_claims
-        
-        # Convert to list
+
         result = list(products_dict.values())
-        
+
         return {
             "products": result,
             "total_products": len(result),
@@ -315,8 +354,8 @@ def get_deleted_products():
     cursor = conn.cursor()
     try:
         cursor.execute("""
-            SELECT id, name, brand, cost_price, selling_price, stock, category, discount, action, deleted_at,
-                   batch_id, batch_quantity, batch_remaining, product_id, source
+            SELECT id, name, brand, cost_price, selling_price, stock, category, discount,
+                   action, deleted_at, batch_id, batch_quantity, batch_remaining, product_id, source
             FROM deleted_products
             ORDER BY deleted_at DESC
         """)
@@ -338,10 +377,10 @@ def restore_archive(archive_id):
         row = cursor.fetchone()
         if not row:
             raise ValueError("Archive record not found")
-        
+
         columns = [desc[0] for desc in cursor.description]
         record = dict(zip(columns, row))
-        
+
         name = record.get('name')
         brand = record.get('brand')
         category = record.get('category')
@@ -355,14 +394,11 @@ def restore_archive(archive_id):
         batch_rem = record.get('batch_remaining')
         product_id = record.get('product_id')
         deleted_action = record.get('action')
-        
-        # ✅ Check for permanent deletion
+
         if deleted_action == "PERMANENTLY DELETED":
             raise ValueError("This item was permanently deleted and cannot be restored!")
-        
-        # ✅ Restore logic
+
         if source == 'batch' and batch_id:
-            # Restore a single batch
             cursor.execute("SELECT id FROM products WHERE id = %s", (product_id,))
             prod = cursor.fetchone()
             if not prod:
@@ -372,16 +408,17 @@ def restore_archive(archive_id):
                     RETURNING id
                 """, (name, brand, cost_price, selling_price, 0, category, discount))
                 product_id = cursor.fetchone()[0]
-            
+
             cursor.execute("""
                 INSERT INTO purchase_batches
-                (id, product_id, quantity, remaining_quantity, cost_price, selling_price, discount, date, action)
+                (id, product_id, quantity, remaining_quantity, cost_price, selling_price,
+                 discount, date, action)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (batch_id, product_id, batch_qty, batch_rem, cost_price, selling_price, discount, datetime.now(), "restored"))
+            """, (batch_id, product_id, batch_qty, batch_rem, cost_price,
+                  selling_price, discount, datetime.now(), "restored"))
             recalc_stock(cursor, product_id)
-            
+
         elif source == 'product_delete' and product_id:
-            # Restore a product with all its batches
             cursor.execute("SELECT id FROM products WHERE name = %s AND brand = %s", (name, brand))
             prod = cursor.fetchone()
             if prod:
@@ -391,7 +428,7 @@ def restore_archive(archive_id):
                     INSERT INTO products (id, name, brand, cost_price, selling_price, stock, category, discount)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """, (product_id, name, brand, cost_price, selling_price, 0, category, discount))
-            
+
             cursor.execute("""
                 SELECT batch_id, batch_quantity, batch_remaining, cost_price, selling_price, discount
                 FROM deleted_products
@@ -402,20 +439,23 @@ def restore_archive(archive_id):
                 old_batch_id, old_qty, old_rem, old_cost, old_selling, old_disc = batch
                 cursor.execute("""
                     INSERT INTO purchase_batches
-                    (id, product_id, quantity, remaining_quantity, cost_price, selling_price, discount, date, action)
+                    (id, product_id, quantity, remaining_quantity, cost_price, selling_price,
+                     discount, date, action)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (old_batch_id, product_id, old_qty, old_rem, old_cost, old_selling, old_disc, datetime.now(), "restored"))
+                """, (old_batch_id, product_id, old_qty, old_rem, old_cost,
+                      old_selling, old_disc, datetime.now(), "restored"))
             recalc_stock(cursor, product_id)
-            
+
         elif source == 'batch' and deleted_action == "UPDATED" and batch_id:
-            # Restore a batch that was updated
             cursor.execute("SELECT id FROM purchase_batches WHERE id = %s", (batch_id,))
             if cursor.fetchone():
                 cursor.execute("""
                     UPDATE purchase_batches
-                    SET quantity = %s, remaining_quantity = %s, cost_price = %s, selling_price = %s, discount = %s, date = %s, action = %s
+                    SET quantity = %s, remaining_quantity = %s, cost_price = %s,
+                        selling_price = %s, discount = %s, date = %s, action = %s
                     WHERE id = %s
-                """, (batch_qty, batch_rem, cost_price, selling_price, discount, datetime.now(), "restored", batch_id))
+                """, (batch_qty, batch_rem, cost_price, selling_price, discount,
+                      datetime.now(), "restored", batch_id))
                 if product_id:
                     recalc_stock(cursor, product_id)
             else:
@@ -431,25 +471,28 @@ def restore_archive(archive_id):
                             RETURNING id
                         """, (name, brand, cost_price, selling_price, 0, category, discount))
                         product_id = cursor.fetchone()[0]
-                
+
                 cursor.execute("""
                     INSERT INTO purchase_batches
-                    (id, product_id, quantity, remaining_quantity, cost_price, selling_price, discount, date, action)
+                    (id, product_id, quantity, remaining_quantity, cost_price, selling_price,
+                     discount, date, action)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (batch_id, product_id, batch_qty, batch_rem, cost_price, selling_price, discount, datetime.now(), "restored"))
+                """, (batch_id, product_id, batch_qty, batch_rem, cost_price,
+                      selling_price, discount, datetime.now(), "restored"))
                 recalc_stock(cursor, product_id)
-                
+
         elif source == 'product' and deleted_action == "PRODUCT DELETED":
-            # Restore a product that was deleted
             cursor.execute("SELECT id FROM products WHERE name = %s AND brand = %s", (name, brand))
             prod = cursor.fetchone()
             if prod:
                 product_id = prod[0]
                 cursor.execute("""
                     INSERT INTO purchase_batches
-                    (product_id, quantity, remaining_quantity, cost_price, selling_price, discount, date, action)
+                    (product_id, quantity, remaining_quantity, cost_price, selling_price,
+                     discount, date, action)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                """, (product_id, stock, stock, cost_price, selling_price, discount, datetime.now(), "restored"))
+                """, (product_id, stock, stock, cost_price, selling_price,
+                      discount, datetime.now(), "restored"))
                 recalc_stock(cursor, product_id)
             else:
                 cursor.execute("""
@@ -461,17 +504,20 @@ def restore_archive(archive_id):
                 product_id = cursor.fetchone()[0]
                 cursor.execute("""
                     INSERT INTO purchase_batches
-                    (product_id, quantity, remaining_quantity, cost_price, selling_price, discount, date, action)
+                    (product_id, quantity, remaining_quantity, cost_price, selling_price,
+                     discount, date, action)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                """, (product_id, stock, stock, cost_price, selling_price, discount, datetime.now(), "restored"))
+                """, (product_id, stock, stock, cost_price, selling_price,
+                      discount, datetime.now(), "restored"))
                 recalc_stock(cursor, product_id)
-        
-        # ✅ Clean up deleted_products records
+
         if source == 'product_delete' and product_id:
-            cursor.execute("DELETE FROM deleted_products WHERE product_id = %s AND source = 'product_delete'", (product_id,))
+            cursor.execute(
+                "DELETE FROM deleted_products WHERE product_id = %s AND source = 'product_delete'",
+                (product_id,))
         else:
             cursor.execute("DELETE FROM deleted_products WHERE id = %s", (archive_id,))
-        
+
         conn.commit()
         return True
     except Exception as e:
