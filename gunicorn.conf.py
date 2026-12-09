@@ -1,5 +1,4 @@
 # gunicorn.conf.py
-import multiprocessing
 import os
 
 # --- Timeouts (critical for large imports) ---
@@ -8,14 +7,15 @@ graceful_timeout = 60
 keepalive = 5
 
 # --- Workers ---
-# Use sync workers (gevent requires installation; sync works fine with timeout)
-worker_class = 'sync'      # <-- changed from 'gevent'
-workers = multiprocessing.cpu_count() * 2 + 1
-worker_connections = 1000  # only used for gevent, but harmless
+# ONE worker + many threads: the app keeps API tokens and cancel flags in
+# memory, so every request must be handled by the same process.
+worker_class = 'gthread'
+workers = 1
+threads = 8
 
 # --- Request limits ---
-max_requests = 5000
-max_requests_jitter = 100
+# max_requests is intentionally NOT set: with a single worker, a periodic
+# restart would wipe the in-memory tokens and drop requests in flight.
 
 # --- Logging ---
 accesslog = '-'

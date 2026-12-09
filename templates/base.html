@@ -17,19 +17,59 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>OxSmart POS</title>
 
+    <!-- ============================================================
+         INSTANT-APPLY SETTINGS (runs before first paint)
+         - Re-applies the user's last saved theme / font size / font family
+           from localStorage, so a page served from the service-worker cache
+           (which may hold older server attributes) never flashes old settings.
+         - Marks the session as "already booted" so the splash loader is only
+           shown on the first page of a session, not on every navigation.
+         ============================================================ -->
+    <script>
+        (function () {
+            try {
+                var r = document.documentElement;
+                if (sessionStorage.getItem('ox_booted') === '1') r.classList.add('ox-booted');
+                var raw = localStorage.getItem('ox_app_settings');
+                if (raw) {
+                    var s = JSON.parse(raw) || {};
+                    if (s.theme === 'light' || s.theme === 'dark') r.setAttribute('data-theme', s.theme);
+                    if (/^(small|medium|large|xlarge)$/.test(s.font_size || '')) r.setAttribute('data-font-size', s.font_size);
+                    if (/^(system|humanist|serif|mono|rounded)$/.test(s.font_family || '')) r.setAttribute('data-font-family', s.font_family);
+                }
+            } catch (e) {}
+        })();
+    </script>
+
     <script src="{{ url_for('static', filename='js/env.js') }}"></script>
 
+    <!-- Fonts: non-blocking. The page paints with the Georgia fallback and swaps in
+         Cormorant Garamond when it arrives, instead of waiting on Google Fonts. -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap"
+          rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript>
+        <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+    </noscript>
 
     <style>
+        /* ------------------------------------------------------------
+           FONT SCALING
+           Everything is sized in rem, so changing the root font size
+           scales the whole app (Tailwind text/padding/margins included).
+           Root % x 16px browser default:
+             small 87.5% = 14px | medium 100% = 16px
+             large 112.5% = 18px | xlarge 125% = 20px
+           The variables below are the old 15px-based scale expressed in rem,
+           so "medium" looks exactly like before.
+           ------------------------------------------------------------ */
         :root {
             --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            --app-font-size: 15px;
-            --app-font-size-xs: 11px;
-            --app-font-size-sm: 13px;
-            --app-font-size-lg: 17px;
+            --app-font-size: 0.9375rem;
+            --app-font-size-xs: 0.6875rem;
+            --app-font-size-sm: 0.8125rem;
+            --app-font-size-lg: 1.0625rem;
             --gold: #C8A24A;
             --gold-light: #E6C878;
             --gold-deep: #9A7B2F;
@@ -38,16 +78,21 @@
             --ivory: #F7F4EC;
             --font-display: "Cormorant Garamond", "Playfair Display", Georgia, "Times New Roman", serif;
         }
+        html { font-size: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        html[data-font-size="small"]  { font-size: 87.5%; }
+        html[data-font-size="medium"] { font-size: 100%; }
+        html[data-font-size="large"]  { font-size: 112.5%; }
+        html[data-font-size="xlarge"] { font-size: 125%; }
+
         html[data-font-family="system"]   { --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
         html[data-font-family="humanist"] { --app-font-family: Verdana, Tahoma, Geneva, sans-serif; }
         html[data-font-family="serif"]    { --app-font-family: Georgia, "Times New Roman", Times, serif; }
         html[data-font-family="mono"]     { --app-font-family: "Courier New", Consolas, Monaco, "Lucida Console", monospace; }
         html[data-font-family="rounded"]  { --app-font-family: "Comic Sans MS", "Trebuchet MS", "Segoe UI", sans-serif; }
-        html[data-font-size="small"]  { --app-font-size: 13px; --app-font-size-xs: 10px; --app-font-size-sm: 11px; --app-font-size-lg: 15px; }
-        html[data-font-size="medium"] { --app-font-size: 15px; --app-font-size-xs: 11px; --app-font-size-sm: 13px; --app-font-size-lg: 17px; }
-        html[data-font-size="large"]  { --app-font-size: 17px; --app-font-size-xs: 12px; --app-font-size-sm: 14px; --app-font-size-lg: 19px; }
-        html[data-font-size="xlarge"] { --app-font-size: 19px; --app-font-size-xs: 13px; --app-font-size-sm: 16px; --app-font-size-lg: 22px; }
         html[data-theme="dark"] { background: #0E0C08; }
+
+        /* Splash loader is skipped on every page after the first one of a session */
+        html.ox-booted #global-boot-loader { display: none !important; }
     </style>
 
     <script>
@@ -81,6 +126,7 @@
             };
             window.applyAppTheme = function (theme) {
                 document.documentElement.setAttribute('data-theme', theme);
+                if (!document.body) return;
                 if (theme === 'dark') {
                     document.body.classList.add('dark-theme');
                     document.body.classList.remove('light-theme');
@@ -92,6 +138,8 @@
             window.applyAppTypography = function (size, family) {
                 if (size)   document.documentElement.setAttribute('data-font-size', size);
                 if (family) document.documentElement.setAttribute('data-font-family', family);
+                if (size)   window.APP_SETTINGS.fontSize = size;
+                if (family) window.APP_SETTINGS.fontFamily = family;
             };
             window.applyAppSettings = function (s) {
                 if (!s) return;
@@ -108,11 +156,12 @@
                         var _n = parseInt(s.low_stock_threshold, 10);
                         if (!isNaN(_n)) window.APP_SETTINGS.lowStockThreshold = _n;
                     }
+                    try { window.dispatchEvent(new CustomEvent('ox:settings-applied', { detail: s })); } catch (e) {}
                 } catch (e) {}
             };
             window.applyAppTypography(window.APP_SETTINGS.fontSize, window.APP_SETTINGS.fontFamily);
             document.addEventListener('DOMContentLoaded', function () {
-                window.applyAppTheme(window.APP_SETTINGS.theme);
+                window.applyAppTheme(root.getAttribute('data-theme') || window.APP_SETTINGS.theme);
             });
         })();
     </script>
@@ -128,7 +177,15 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/all.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-    <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+    <!-- Dexie is self-hosted (static/js/dexie.min.js) so it is cached by the
+         service worker and works offline. If the file is missing the CDN copy
+         is loaded as a fallback so the app never breaks. -->
+    <script src="{{ url_for('static', filename='js/dexie.min.js') }}"></script>
+    <script>
+        if (!window.Dexie) {
+            document.write('<script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"><\/script>');
+        }
+    </script>
     <script src="{{ url_for('static', filename='js/db.js') }}"></script>
     <script src="{{ url_for('static', filename='js/sync.js') }}"></script>
     <script src="{{ url_for('static', filename='js/data/remote.js') }}"></script>
@@ -157,7 +214,7 @@
         .dropdown-toggle i.fa-chevron-down { transition: transform 0.2s ease; }
         .dropdown-toggle.open i.fa-chevron-down { transform: rotate(180deg); }
         .dropdown-menu { max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
-        .dropdown-menu.open { max-height: 500px; }
+        .dropdown-menu.open { max-height: 31.25rem; }
         .dropdown-menu a { padding-left: 2.5rem; }
 
         .protected-badge { background-color: #9A7B2F; color: #FFF8E0; font-size: 0.6rem; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
@@ -167,7 +224,7 @@
         .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.6); z-index: 40; }
         .sidebar-overlay.active { display: block; }
         .sidebar {
-            position: fixed; top: 0; left: 0; width: 240px; height: 100vh; height: 100dvh;
+            position: fixed; top: 0; left: 0; width: 15rem; height: 100vh; height: 100dvh;
             z-index: 50; background: #16120B;
             box-shadow: 4px 0 18px rgba(0,0,0,0.35);
             border-right: 1px solid rgba(200, 162, 74, 0.25);
@@ -179,7 +236,7 @@
         @media (min-width: 768px) {
             .sidebar {
                 position: relative; transform: translateX(0) !important;
-                width: 232px; min-height: 100vh; height: 100%;
+                width: 14.5rem; min-height: 100vh; height: 100%;
                 border-radius: 0 1.5rem 1.5rem 0; flex-shrink: 0;
             }
             .sidebar-overlay { display: none !important; }
@@ -190,7 +247,7 @@
         }
         @media (max-width: 767px) {
             .app-container { flex-direction: column; }
-            .sidebar { transform: translateX(-100%); width: 280px; }
+            .sidebar { transform: translateX(-100%); width: 17.5rem; }
             .sidebar.open { transform: translateX(0); }
             .sidebar-close-btn { display: block !important; }
             .hamburger-btn { display: block !important; }
@@ -210,14 +267,14 @@
         @media (min-width: 768px) { .topbar { padding: 8px 20px; } .hamburger-btn { display: none !important; } }
 
         .notif-wrapper { position: relative; }
-        .notif-bell { position: relative; background: #F4EEDD; border: 0; width: 40px; height: 40px; border-radius: 12px; cursor: pointer; color: #5C5138; font-size: 17px; transition: background 0.15s, color 0.15s; display: flex; align-items: center; justify-content: center; }
+        .notif-bell { position: relative; background: #F4EEDD; border: 0; width: 2.5rem; height: 2.5rem; border-radius: 12px; cursor: pointer; color: #5C5138; font-size: 1.0625rem; transition: background 0.15s, color 0.15s; display: flex; align-items: center; justify-content: center; }
         .notif-bell:hover { background: #EFE3C2; color: #231C0F; }
         .notif-bell.active { background: #F2E4B8; color: #7A5F1F; }
         .notif-bell.ring { animation: bell-ring 0.7s ease-in-out; }
         @keyframes bell-ring { 0%, 100% { transform: rotate(0); } 15%, 45% { transform: rotate(-14deg); } 30%, 60% { transform: rotate(14deg); } 75% { transform: rotate(-6deg); } }
-        .notif-badge { position: absolute; top: -4px; right: -4px; background: #D64545; color: white; font-size: 10px; font-weight: 700; min-width: 18px; height: 18px; border-radius: 9px; display: none; align-items: center; justify-content: center; padding: 0 4px; border: 2px solid #ffffff; line-height: 1; }
+        .notif-badge { position: absolute; top: -4px; right: -4px; background: #D64545; color: white; font-size: 0.625rem; font-weight: 700; min-width: 1.125rem; height: 1.125rem; border-radius: 9px; display: none; align-items: center; justify-content: center; padding: 0 4px; border: 2px solid #ffffff; line-height: 1; }
 
-        .notif-dropdown { position: absolute; top: calc(100% + 8px); right: 0; width: 400px; max-width: calc(100vw - 24px); background: white; border-radius: 16px; box-shadow: 0 12px 40px rgba(40, 28, 6, 0.18), 0 2px 8px rgba(40, 28, 6, 0.08); border: 1px solid #E9E1CD; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s; z-index: 100; overflow: hidden; display: flex; flex-direction: column; max-height: min(85vh, 680px); will-change: transform, opacity; overscroll-behavior: contain; }
+        .notif-dropdown { position: absolute; top: calc(100% + 8px); right: 0; width: 25rem; max-width: calc(100vw - 24px); background: white; border-radius: 16px; box-shadow: 0 12px 40px rgba(40, 28, 6, 0.18), 0 2px 8px rgba(40, 28, 6, 0.08); border: 1px solid #E9E1CD; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s; z-index: 100; overflow: hidden; display: flex; flex-direction: column; max-height: min(85vh, 42.5rem); will-change: transform, opacity; overscroll-behavior: contain; }
         .notif-dropdown.open { opacity: 1; visibility: visible; transform: translateY(0); }
         .notif-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #F1EBDA; background: #ffffff; flex-shrink: 0; }
         .notif-header-title { font-weight: 700; font-size: 0.9rem; color: #231C0F; display: flex; align-items: center; gap: 8px; }
@@ -233,8 +290,8 @@
         .notif-item.unread { background: #FCF6E3; }
         .notif-item.unread:hover { background: #F8EFD0; }
         .notif-item.unread::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; background: var(--gold); border-radius: 0 3px 3px 0; }
-        .notif-item.persistent::after { content: '*'; position: absolute; top: 6px; right: 34px; color: #C8A24A; font-weight: 900; font-size: 20px; line-height: 1; pointer-events: none; text-shadow: 0 0 4px rgba(200, 162, 74, 0.55); }
-        .notif-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #F4EEDD; line-height: 1; }
+        .notif-item.persistent::after { content: '*'; position: absolute; top: 6px; right: 34px; color: #C8A24A; font-weight: 900; font-size: 1.25rem; line-height: 1; pointer-events: none; text-shadow: 0 0 4px rgba(200, 162, 74, 0.55); }
+        .notif-icon { flex-shrink: 0; width: 2.25rem; height: 2.25rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1rem; background: #F4EEDD; line-height: 1; }
         .notif-item.notif-success  .notif-icon { background: #DDF2E5; }
         .notif-item.notif-warning  .notif-icon { background: #FAEBC4; }
         .notif-item.notif-error    .notif-icon { background: #FBE0E0; }
@@ -249,11 +306,11 @@
         .notif-progress-fill { height: 100%; background: linear-gradient(90deg, #E6C878, #C8A24A); border-radius: 2px; transition: width 0.5s ease; width: 0; }
         .notif-action-btn { margin-top: 8px; background: var(--gold-gradient); color: #1A1408; border: 0; border-radius: 8px; padding: 5px 12px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
         .notif-action-btn:hover { filter: brightness(0.95); }
-        .notif-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: #CDBE98; font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: background 0.15s, color 0.15s, opacity 0.15s; font-family: Arial, sans-serif; }
+        .notif-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: #CDBE98; font-size: 1.125rem; cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: background 0.15s, color 0.15s, opacity 0.15s; font-family: Arial, sans-serif; }
         .notif-item:hover .notif-close, .notif-item.persistent .notif-close { opacity: 1; }
         @media (hover: none) { .notif-close { opacity: 1; } }
         .notif-close:hover { background: #F4EEDD; color: #5C5138; }
-        @media (min-width: 641px) { .notif-dropdown { max-height: min(85vh, 680px, calc(100vh - 80px)); } }
+        @media (min-width: 641px) { .notif-dropdown { max-height: min(85vh, 42.5rem, calc(100vh - 80px)); } }
         @media (max-width: 640px) { .notif-dropdown { position: fixed; top: 62px; left: 8px; right: 8px; width: auto; max-width: none; min-height: 140px; max-height: calc(100dvh - 78px - env(safe-area-inset-bottom, 0px)); transform: translateY(-4px); } .notif-dropdown.open { transform: translateY(0); } }
         @supports not (height: 100dvh) { @media (max-width: 640px) { .notif-dropdown { max-height: calc(100vh - 78px - env(safe-area-inset-bottom, 0px)); } } }
         @media (max-height: 500px) { .notif-dropdown { position: fixed; top: 56px; left: 12px; right: 12px; width: auto; max-width: none; min-height: 0; max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px)); } }
@@ -290,7 +347,7 @@
 
         #installPasswordModal { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.65); z-index: 1000; align-items: center; justify-content: center; padding: 16px; }
         #installPasswordModal.active { display: flex; }
-        .install-modal-box { background: white; border-radius: 1rem; padding: 2rem; max-width: 400px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.35); border-top: 4px solid var(--gold); }
+        .install-modal-box { background: white; border-radius: 1rem; padding: 2rem; max-width: 25rem; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.35); border-top: 4px solid var(--gold); }
         .install-modal-box input { width: 100%; padding: 0.75rem; border: 1px solid #DDD2B6; border-radius: 0.5rem; margin: 1rem 0; }
         .install-modal-box .btn-row { display: flex; gap: 1rem; justify-content: flex-end; }
         .install-modal-box .btn-row button { padding: 0.5rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-weight: 600; }
@@ -301,11 +358,11 @@
 
         #pinLockScreen { display: none; position: fixed; inset: 0; background: rgba(10,8,4,0.9); z-index: 2000; align-items: center; justify-content: center; flex-direction: column; color: white; }
         #pinLockScreen.active { display: flex; }
-        .pin-lock-box { background: white; border-radius: 1.5rem; padding: 2rem 1.5rem; max-width: 360px; width: 90%; text-align: center; color: #231C0F; box-shadow: 0 30px 80px rgba(0,0,0,0.55); border-top: 4px solid var(--gold); }
+        .pin-lock-box { background: white; border-radius: 1.5rem; padding: 2rem 1.5rem; max-width: 22.5rem; width: 90%; text-align: center; color: #231C0F; box-shadow: 0 30px 80px rgba(0,0,0,0.55); border-top: 4px solid var(--gold); }
         .pin-lock-box h2 { font-family: var(--font-display); font-size: 1.7rem; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 0.5rem; color: var(--gold-deep); }
         .pin-lock-box p { color: #8A7D5E; font-size: 0.9rem; margin-bottom: 1.5rem; }
         .pin-dots { display: flex; gap: 0.75rem; justify-content: center; margin: 1.5rem 0; }
-        .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #D9CDAA; background: white; transition: all 0.2s; }
+        .pin-dot { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid #D9CDAA; background: white; transition: all 0.2s; }
         .pin-dot.filled { background: var(--gold); border-color: var(--gold); }
         .pin-error { color: #D64545; font-size: 0.875rem; min-height: 1.5rem; margin-bottom: 0.5rem; }
         .pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-top: 1rem; }
@@ -410,6 +467,7 @@
 
         body.dark-theme .toast, body.dark-theme .toast-msg { color: #EFE6D0 !important; }
 
+        /* All text sizes follow the font-size setting (rem variables above) */
         html, body { font-family: var(--app-font-family) !important; }
         body { font-size: var(--app-font-size) !important; }
         .text-xs   { font-size: var(--app-font-size-xs) !important; }
@@ -461,16 +519,16 @@
         }
         #pwa-update-banner.show { transform: translateY(0); }
         #pwa-update-banner .pwa-ub-icon {
-            font-size: 22px;
+            font-size: 1.375rem;
             flex-shrink: 0;
             line-height: 1;
         }
         #pwa-update-banner .pwa-ub-text { flex: 1; min-width: 0; }
         #pwa-update-banner .pwa-ub-title {
-            margin: 0; font-weight: 700; font-size: 14px; line-height: 1.2;
+            margin: 0; font-weight: 700; font-size: 0.875rem; line-height: 1.2;
         }
         #pwa-update-banner .pwa-ub-sub {
-            margin: 2px 0 0; font-size: 12px; line-height: 1.35;
+            margin: 2px 0 0; font-size: 0.75rem; line-height: 1.35;
             color: #3D2E0E;
         }
         #pwa-update-banner .pwa-ub-cta {
@@ -478,7 +536,7 @@
             background: #16120B;
             color: #E6C878;
             font-weight: 700;
-            font-size: 13px;
+            font-size: 0.8125rem;
             padding: 8px 14px;
             border-radius: 10px;
             border: 0;
@@ -493,7 +551,7 @@
             background: transparent;
             border: 0;
             color: #3D2E0E;
-            font-size: 22px;
+            font-size: 1.375rem;
             line-height: 1;
             cursor: pointer;
             padding: 4px 8px;
@@ -504,7 +562,7 @@
         @media (max-width: 480px) {
             #pwa-update-banner .pwa-ub-sub { display: none; }
             #pwa-update-banner { padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px; gap: 8px; }
-            #pwa-update-banner .pwa-ub-cta { font-size: 12px; padding: 7px 12px; }
+            #pwa-update-banner .pwa-ub-cta { font-size: 0.75rem; padding: 7px 12px; }
         }
 
         /* ---------- UPDATE MODAL ---------- */
@@ -536,7 +594,7 @@
             background: #FFFDF6;
             border-radius: 20px;
             padding: 34px 28px 28px;
-            max-width: 430px;
+            max-width: 26.875rem;
             width: 100%;
             text-align: center;
             border-top: 4px solid #C8A24A;
@@ -549,8 +607,8 @@
         }
         #pwa-update-modal .pwa-modal-icon {
             position: relative;
-            width: 72px;
-            height: 72px;
+            width: 4.5rem;
+            height: 4.5rem;
             margin: 0 auto 18px;
             display: flex;
             align-items: center;
@@ -558,8 +616,8 @@
         }
         #pwa-update-modal .pwa-modal-spinner {
             position: absolute;
-            width: 72px;
-            height: 72px;
+            width: 4.5rem;
+            height: 4.5rem;
             border: 4px solid #EADFC0;
             border-top-color: #C8A24A;
             border-right-color: #E6C878;
@@ -568,12 +626,12 @@
         }
         #pwa-update-modal .pwa-modal-check {
             position: absolute;
-            width: 72px;
-            height: 72px;
+            width: 4.5rem;
+            height: 4.5rem;
             border-radius: 50%;
             background: linear-gradient(135deg, #E6C878 0%, #C8A24A 55%, #A98433 100%);
             color: #1A1408;
-            font-size: 34px;
+            font-size: 2.125rem;
             font-weight: 900;
             display: none;
             align-items: center;
@@ -590,14 +648,14 @@
         }
         #pwa-update-modal .pwa-modal-title {
             margin: 0 0 8px;
-            font-size: 20px;
+            font-size: 1.25rem;
             font-weight: 800;
             color: #231C0F;
             letter-spacing: -0.2px;
         }
         #pwa-update-modal .pwa-modal-text {
             margin: 0 0 18px;
-            font-size: 14px;
+            font-size: 0.875rem;
             color: #5C5138;
             line-height: 1.5;
         }
@@ -617,7 +675,7 @@
         }
         #pwa-update-modal .pwa-modal-hint {
             margin: 0;
-            font-size: 12px;
+            font-size: 0.75rem;
             color: #A8997A;
             letter-spacing: 0.02em;
         }
@@ -637,7 +695,7 @@
             cursor: pointer;
             font-family: inherit;
             font-weight: 700;
-            font-size: 13px;
+            font-size: 0.8125rem;
             transition: background 0.15s, transform 0.1s;
         }
         #pwa-update-modal .pwa-modal-btn:active { transform: scale(0.97); }
@@ -655,9 +713,9 @@
             #pwa-update-modal .pwa-modal-card { padding: 26px 20px 22px; border-radius: 18px; }
             #pwa-update-modal .pwa-modal-icon,
             #pwa-update-modal .pwa-modal-spinner,
-            #pwa-update-modal .pwa-modal-check { width: 60px; height: 60px; }
-            #pwa-update-modal .pwa-modal-title { font-size: 18px; }
-            #pwa-update-modal .pwa-modal-text { font-size: 13px; }
+            #pwa-update-modal .pwa-modal-check { width: 3.75rem; height: 3.75rem; }
+            #pwa-update-modal .pwa-modal-title { font-size: 1.125rem; }
+            #pwa-update-modal .pwa-modal-text { font-size: 0.8125rem; }
         }
 
         /* ---------- SIDEBAR "CHECK FOR UPDATES" ---------- */
@@ -711,7 +769,7 @@
             top: calc(10px + env(safe-area-inset-top, 0px));
             left: 50%;
             transform: translateX(-50%);
-            width: min(420px, calc(100vw - 20px));
+            width: min(26.25rem, calc(100vw - 20px));
             z-index: 100000;
             display: flex;
             flex-direction: column;
@@ -748,7 +806,7 @@
         .ox-heads-up.hu-success { border-left-color: #3E9B6A; }
         .ox-heads-up.hu-warning { border-left-color: #D9A21B; }
         .ox-heads-up.hu-error   { border-left-color: #D64545; }
-        .ox-heads-up .hu-icon { font-size: 22px; line-height: 1; flex-shrink: 0; margin-top: 1px; }
+        .ox-heads-up .hu-icon { font-size: 1.375rem; line-height: 1; flex-shrink: 0; margin-top: 1px; }
         .ox-heads-up .hu-content { flex: 1; min-width: 0; }
         .ox-heads-up .hu-title { font-size: 0.88rem; font-weight: 700; color: #231C0F; line-height: 1.3; }
         .ox-heads-up .hu-msg { font-size: 0.8rem; color: #5C5138; line-height: 1.4; margin-top: 2px; word-wrap: break-word; }
@@ -785,7 +843,7 @@
         }
         #calcModal .calc-card {
             position: relative;
-            width: min(94vw, 400px);
+            width: min(94vw, 25rem);
             max-height: 96vh;
             max-height: 96dvh;
             overflow-y: auto;
@@ -799,7 +857,7 @@
         }
         .calc-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 0; }
         .calc-title { font-weight: 700; color: var(--gold-deep); letter-spacing: 0.04em; font-size: 0.95rem; }
-        .calc-x { background: none; border: 0; font-size: 26px; line-height: 1; color: #8A7D5E; cursor: pointer; padding: 2px 10px; border-radius: 8px; font-family: Arial, sans-serif; }
+        .calc-x { background: none; border: 0; font-size: 1.625rem; line-height: 1; color: #8A7D5E; cursor: pointer; padding: 2px 10px; border-radius: 8px; font-family: Arial, sans-serif; }
         .calc-x:hover { background: #F4EEDD; color: #231C0F; }
         .calc-screen {
             margin: 10px 14px 0;
@@ -858,8 +916,8 @@
     <style>
         .topbar-brand { display: flex; align-items: center; }
         .topbar-logo {
-            height: 38px;
-            width: 38px;
+            height: 2.375rem;
+            width: 2.375rem;
             object-fit: contain;
             border-radius: 10px;
             display: block;
@@ -873,7 +931,7 @@
             border: 1px solid #E9E1CD;
             border-radius: 999px;
             text-decoration: none;
-            max-width: 210px;
+            max-width: 13.125rem;
             min-width: 0;
             transition: background 0.15s, border-color 0.15s, transform 0.1s;
             -webkit-tap-highlight-color: transparent;
@@ -881,8 +939,8 @@
         .profile-chip:hover { background: #EFE3C2; border-color: #DCC98E; }
         .profile-chip:active { transform: scale(0.98); }
         .profile-avatar {
-            width: 34px;
-            height: 34px;
+            width: 2.125rem;
+            height: 2.125rem;
             border-radius: 50%;
             background: var(--gold-gradient);
             color: #1A1408;
@@ -898,8 +956,8 @@
         .profile-name { font-weight: 700; font-size: 0.8rem; color: #231C0F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .profile-sub { font-size: 0.64rem; color: #8A7D5E; white-space: nowrap; }
         @media (max-width: 480px) {
-            .topbar-logo { height: 34px; width: 34px; }
-            .profile-chip { max-width: 150px; padding-right: 10px; }
+            .topbar-logo { height: 2.125rem; width: 2.125rem; }
+            .profile-chip { max-width: 9.375rem; padding-right: 10px; }
             .profile-sub { font-size: 0.58rem; }
         }
         body.dark-theme .profile-chip { background: #2A2216 !important; border-color: #34291A !important; }
@@ -938,8 +996,8 @@
             animation: pwaModalIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
         #ox-nav-loader .nav-loader-spinner {
-            width: 46px;
-            height: 46px;
+            width: 2.875rem;
+            height: 2.875rem;
             border: 4px solid #EADFC0;
             border-top-color: #C8A24A;
             border-right-color: #E6C878;
@@ -980,6 +1038,18 @@
     </style>
 </head>
 <body>
+<script>
+    /* Paint the dark theme on the very first frame (before DOMContentLoaded). */
+    (function () {
+        try {
+            if (document.documentElement.getAttribute('data-theme') === 'dark') {
+                document.body.classList.add('dark-theme');
+            } else {
+                document.body.classList.add('light-theme');
+            }
+        } catch (e) {}
+    })();
+</script>
 
 <!-- PAGE NAVIGATION SPINNER -->
 <div id="ox-nav-bar"></div>
@@ -1068,9 +1138,9 @@
 </div>
 
 <!--
-    BOOT LOADER
-    Removed as soon as the DOM is ready, with a hard 2.5 s fallback,
-    regardless of window.load ever firing.
+    BOOT LOADER (first page of a session only)
+    Hidden by CSS on every later page (html.ox-booted). Removed as soon as the
+    DOM is ready (no artificial delay), with a hard 1.5 s fallback.
 -->
 <div id="global-boot-loader" style="position:fixed; inset:0; background:#F7F4EC; z-index:99999999; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;">
     <img src="{{ url_for('static', filename='icons/icon-192.png') }}" alt="OxSmart POS" style="width:92px; height:92px; border-radius:22px; object-fit:contain; box-shadow:0 8px 24px rgba(154,123,47,0.25); margin-bottom:16px;">
@@ -1082,29 +1152,29 @@
 <style>@keyframes bootSpin { to { transform: rotate(360deg); } }</style>
 <script>
     (function () {
+        var done = false;
         function removeBootLoader() {
+            if (done) return;
+            done = true;
+            try { sessionStorage.setItem('ox_booted', '1'); } catch (e) {}
             var l = document.getElementById('global-boot-loader');
             if (!l || !l.parentNode) return;
+            l.style.transition = 'opacity 0.2s ease';
             l.style.opacity = '0';
-            l.style.transition = 'opacity 0.25s ease';
-            setTimeout(function () {
-                if (l.parentNode) l.remove();
-            }, 250);
+            setTimeout(function () { if (l.parentNode) l.remove(); }, 220);
         }
-        // Remove as soon as DOM is ready, do NOT wait for window.load.
+        function onReady() {
+            if (window.requestAnimationFrame) window.requestAnimationFrame(removeBootLoader);
+            else removeBootLoader();
+        }
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', function () {
-                setTimeout(removeBootLoader, 300);
-            });
+            document.addEventListener('DOMContentLoaded', onReady);
         } else {
-            setTimeout(removeBootLoader, 300);
+            onReady();
         }
         // Hard fallback, always remove, no matter what.
-        setTimeout(removeBootLoader, 2500);
-        // Extra safety on load, in case it wasn't removed yet.
-        window.addEventListener('load', function () {
-            setTimeout(removeBootLoader, 100);
-        });
+        setTimeout(removeBootLoader, 1500);
+        window.addEventListener('load', removeBootLoader);
     })();
 </script>
 
@@ -1822,12 +1892,23 @@
     function clearSession() { localStorage.removeItem('ox_user'); localStorage.removeItem('pin_unlocked'); }
     function isSessionValid(session) { if (!session) return false; return Date.now() < session.expiresAt; }
 
-    const STALE_DATA_MS = 15 * 60 * 1000;
+    // Data is considered stale after 30 min (was 15). The full sync downloads
+    // every table, so running it less often keeps navigation snappy.
+    const STALE_DATA_MS = 30 * 60 * 1000;
+    // The server-side login check + settings reconcile only re-run this often
+    // per tab session, instead of on every single page navigation.
+    const AUTH_RECHECK_MS = 5 * 60 * 1000;
     function getLastSync() {
         const stored = localStorage.getItem('lastSyncTime');
         return stored ? parseInt(stored, 10) : 0;
     }
     function setLastSync() { localStorage.setItem('lastSyncTime', Date.now().toString()); }
+
+    // Run heavy background work after the page has painted, never during it.
+    function runWhenIdle(fn) {
+        if ('requestIdleCallback' in window) window.requestIdleCallback(fn, { timeout: 4000 });
+        else setTimeout(fn, 1500);
+    }
 
     async function performFullSync(showProgress = true) {
         if (!navigator.onLine) { if (showProgress) Notifications.warning('Offline', 'Sync skipped — no connection.'); return false; }
@@ -1861,7 +1942,8 @@
     async function backgroundSyncIfNeeded() {
         if (!navigator.onLine || typeof db === 'undefined' || !db) return;
         const lastSync = getLastSync();
-        if (lastSync === 0 || (Date.now() - lastSync) > STALE_DATA_MS) await performFullSync(true);
+        // Silent: a routine background refresh should not ring the bell on every page.
+        if (lastSync === 0 || (Date.now() - lastSync) > STALE_DATA_MS) await performFullSync(false);
     }
 
     let deferredPrompt = null;
@@ -1944,6 +2026,9 @@
             localStorage.removeItem('ox_user');
             localStorage.removeItem('ox_shell_user');
             localStorage.removeItem('pin_unlocked');
+            // Per-user display settings must not leak to the next account on this device.
+            localStorage.removeItem('ox_app_settings');
+            localStorage.removeItem('ox_app_lang');
             sessionStorage.clear();
         } catch (e) {}
         try { Notifications.purge(); } catch (e) {}
@@ -1992,6 +2077,26 @@
         }
     }
 
+    // Pull the user's saved settings from the server and make sure this page
+    // (and localStorage, used by the instant-apply script) match them. This
+    // fixes pages served from the service-worker cache with older settings.
+    async function reconcileSettings() {
+        try {
+            const r = await fetch('/api/settings', { credentials: 'include' });
+            if (!r.ok) return;
+            const d = await r.json();
+            if (!d || !d.success || !d.settings) return;
+            const s = d.settings;
+            if (typeof window.applyAppSettings === 'function') window.applyAppSettings(s);
+            let cur = {};
+            try { cur = JSON.parse(localStorage.getItem('ox_app_settings') || '{}') || {}; } catch (e) { cur = {}; }
+            cur.theme = s.theme;
+            cur.font_size = s.font_size;
+            cur.font_family = s.font_family;
+            localStorage.setItem('ox_app_settings', JSON.stringify(cur));
+        } catch (e) {}
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         try { sessionStorage.removeItem('oxSyncInProgress'); } catch (e) {}
         const yearSpan = document.getElementById('footerYear');
@@ -2022,22 +2127,39 @@
             const sessionValid = isSessionValid(storedSession);
             let isLoggedIn = sessionValid;
             if (navigator.onLine) {
-                try {
-                    const res = await fetch('/api/auth/check', { credentials: 'include' });
-                    const data = await res.json();
-                    if (data.logged_in) {
-                        setStoredSession({ username: data.username, role: data.role, id: data.id });
-                        isLoggedIn = true;
-                    } else {
-                        clearSession(); isLoggedIn = false;
-                    }
-                } catch (e) { isLoggedIn = sessionValid; }
+                // Skip the network round-trip when we verified the login recently.
+                let lastCheck = 0;
+                try { lastCheck = parseInt(sessionStorage.getItem('ox_auth_checked_at') || '0', 10) || 0; } catch (e) {}
+                const recentlyChecked = sessionValid && (Date.now() - lastCheck) < AUTH_RECHECK_MS;
+                if (!recentlyChecked) {
+                    try {
+                        const res = await fetch('/api/auth/check', { credentials: 'include' });
+                        const data = await res.json();
+                        if (data.logged_in) {
+                            setStoredSession({ username: data.username, role: data.role, id: data.id });
+                            isLoggedIn = true;
+                            try { sessionStorage.setItem('ox_auth_checked_at', String(Date.now())); } catch (e) {}
+                            reconcileSettings();   // non-blocking
+                        } else {
+                            clearSession(); isLoggedIn = false;
+                        }
+                    } catch (e) { isLoggedIn = sessionValid; }
+                }
             }
             if (!isLoggedIn) { clearSession(); window.location.href = '/login'; return; }
             // cacheAllPages(); DISABLED (was exhausting DB pool)
+
+            // Sync work is deferred until the browser is idle so it never competes
+            // with rendering the page the user just navigated to.
             const initialSyncDone = sessionStorage.getItem('initialSyncDone') === 'true';
-            if (!initialSyncDone && navigator.onLine) performFullSync(true).then(ok => { if (ok) sessionStorage.setItem('initialSyncDone', 'true'); });
-            else if (navigator.onLine) backgroundSyncIfNeeded();
+            if (!initialSyncDone && navigator.onLine) {
+                runWhenIdle(function () {
+                    // Only show the progress notification the very first time ever.
+                    performFullSync(getLastSync() === 0).then(ok => { if (ok) sessionStorage.setItem('initialSyncDone', 'true'); });
+                });
+            } else if (navigator.onLine) {
+                runWhenIdle(backgroundSyncIfNeeded);
+            }
             if (isAppMode() && !navigator.onLine) setTimeout(showSyncReminder, 2000);
         }
     });
@@ -2305,7 +2427,7 @@
 (function () {
     'use strict';
 
-    var SW_URL = '/sw.js?v=127';
+    var SW_URL = '/sw.js?v=128';
     var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
     var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
     var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus
@@ -2639,6 +2761,62 @@
         if (!els()) return;
         if (bar) { bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); }
     });
+})();
+</script>
+
+<!-- =====================================================================
+     LINK PREFETCH
+       Warms the next page while the user is still aiming at the link:
+       touchstart on phones, a short hover on desktop. Only same-origin
+       pages, at most 8 per page view, skipped on Save-Data / 2G.
+       Kept deliberately light so it cannot exhaust the DB pool.
+     ===================================================================== -->
+<script>
+(function () {
+    'use strict';
+    var conn = navigator.connection || {};
+    if (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || '')) return;
+
+    var done = {}, count = 0, MAX = 8, hoverTimer = null;
+    var SKIP = /^\/(api|offline|static|sw\.js|logout|login|signup)(\/|$|\?)/;
+
+    function eligible(a) {
+        if (!a || !a.href) return false;
+        var href = a.getAttribute('href') || '';
+        if (!href || href.charAt(0) === '#' || /^(javascript:|mailto:|tel:|blob:|data:)/i.test(href)) return false;
+        if (a.hasAttribute('download') || (a.target && a.target !== '_self')) return false;
+        if (a.id === 'check-updates-link' || a.id === 'forceRefreshBtn') return false;
+        var u;
+        try { u = new URL(a.href, location.href); } catch (e) { return false; }
+        if (u.origin !== location.origin) return false;
+        if (u.pathname === location.pathname && u.search === location.search) return false;
+        if (SKIP.test(u.pathname + u.search)) return false;
+        return true;
+    }
+    function prefetch(a) {
+        var u = new URL(a.href, location.href);
+        var key = u.pathname + u.search;
+        if (done[key] || count >= MAX) return;
+        done[key] = 1; count++;
+        var l = document.createElement('link');
+        l.rel = 'prefetch';
+        l.href = u.href;
+        document.head.appendChild(l);
+    }
+    function linkFrom(e) { return e.target && e.target.closest ? e.target.closest('a[href]') : null; }
+
+    document.addEventListener('touchstart', function (e) {
+        var a = linkFrom(e);
+        if (a && eligible(a)) prefetch(a);
+    }, { passive: true });
+
+    document.addEventListener('mouseover', function (e) {
+        var a = linkFrom(e);
+        if (!a || !eligible(a)) return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(function () { prefetch(a); }, 80);
+    });
+    document.addEventListener('mouseout', function () { clearTimeout(hoverTimer); });
 })();
 </script>
 </body>

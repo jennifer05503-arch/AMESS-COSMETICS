@@ -501,7 +501,6 @@
         mono:     "'Courier New', Consolas, Monaco, 'Lucida Console', monospace",
         rounded:  "'Comic Sans MS', 'Trebuchet MS', 'Segoe UI', sans-serif",
     };
-    var FONT_SIZES = { small: 13, medium: 15, large: 17, xlarge: 19 };
 
     function applyTheme(theme) {
         if (typeof window.applyAppTheme === 'function') {
@@ -513,13 +512,23 @@
         }
     }
 
+    // Live preview: applies the chosen size/family to the WHOLE app right away
+    // (root rem scaling in base.html). Nothing is persisted until Save is clicked,
+    // and an unsaved choice reverts on the next page because base.html re-reads
+    // the saved values from localStorage / the server.
     function applyPreviewFont() {
         var family = document.getElementById('fontFamily').value || 'system';
         var size   = document.getElementById('fontSize').value   || 'medium';
+        if (typeof window.applyAppTypography === 'function') {
+            window.applyAppTypography(size, family);
+        } else {
+            document.documentElement.setAttribute('data-font-size', size);
+            document.documentElement.setAttribute('data-font-family', family);
+        }
         var preview = document.getElementById('livePreview');
         if (!preview) return;
         preview.style.fontFamily = FONT_STACKS[family] || FONT_STACKS.system;
-        preview.style.fontSize   = (FONT_SIZES[size] || 15) + 'px';
+        preview.style.fontSize   = '';   // inherit the rem-scaled root size
     }
 
     async function loadSettings() {
@@ -552,6 +561,8 @@
             if (_ct) _ct.textContent = isDark ? 'Dark' : 'Light';
             var _cd = document.getElementById('currentThresholdDisplay');
             if (_cd) _cd.textContent = (s.low_stock_threshold != null ? s.low_stock_threshold : 10);
+
+            try { localStorage.setItem('ox_app_settings', JSON.stringify(s)); } catch (e) {}
 
             updateCurrencyPreview();
             updateThresholdPreview();

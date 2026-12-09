@@ -4,8 +4,11 @@
 //
 //  Caching strategy:
 //    /api/*          → pass-through (never cached here; Dexie handles offline)
-//    HTML pages      → NETWORK-FIRST (template edits appear on plain reload)
-//    /static/js|css  → NETWORK-FIRST (dev edits appear immediately)
+//    HTML pages      → STALE-WHILE-REVALIDATE (cached page shows instantly,
+//                      refreshed in the background for the next visit)
+//    /static/js|css  → STALE-WHILE-REVALIDATE (URLs carry ?v=APP_VERSION, so a
+//                      release always fetches fresh files)
+//    /login,/logout  → network only; also wipes cached pages (shared devices)
 //    icons/fonts/img → cache-first with background refresh
 //
 //  Bump CACHE_NAME whenever the SW logic itself changes; the activate
@@ -21,7 +24,7 @@
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v127';
+const CACHE_NAME = 'oxsmart-v128';
 
 const PRECACHE_ASSETS = [
   '/static/css/style.css',
@@ -44,6 +47,19 @@ const NETWORK_FIRST_PREFIXES = ['/static/js/', '/static/css/'];
 
 // Paths the SW should never intercept (backend handles its own offline)
 const NEVER_CACHE_PREFIXES = ['/api/'];
+
+
+// Delete every cached HTML page (anything outside /static/ and /api/).
+async function clearCachedPages() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const keys = await cache.keys();
+    await Promise.all(keys.filter(r => {
+      const p = new URL(r.url).pathname;
+      return !p.startsWith('/static/') && !p.startsWith('/api/');
+    }).map(r => cache.delete(r)));
+  } catch (e) {}
+}
 
 
 // ===== INSTALL =====
@@ -110,56 +126,77 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // ----- /static/js/ and /static/css/ : network-first -----
-  if (NETWORK_FIRST_PREFIXES.some(p => url.pathname.startsWith(p))) {
+  // ----- Auth pages: never cached. Wipe cached HTML so the next user on a
+  //       shared device can never be shown the previous user's pages. -----
+  if (/^\/(login|logout)(\/|$)/.test(url.pathname)) {
     event.respondWith(
-      fetch(req)
-        .then(res => {
-          if (res && res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then(c => c.put(req, clone)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.match(req).then(cached =>
-            cached || new Response('/* offline */', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain' }
-            })
-          )
-        )
+      clearCachedPages().then(() => fetch(req))
     );
     return;
   }
 
-  // ----- HTML pages : network-first (so template edits appear immediately) -----
-  // This is the branch that was previously cache-first and caused
-  // base.html edits to be invisible until the SW was unregistered.
+  // ----- /static/js/ and /static/css/ : stale-while-revalidate -----
+  if (NETWORK_FIRST_PREFIXES.some(p => url.pathname.startsWith(p))) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached = await cache.match(req);
+        const network = fetch(req).then(res => {
+          if (res && res.ok && !res.redirected) cache.put(req, res.clone()).catch(() => {});
+          return res;
+        });
+        if (cached) {
+          event.waitUntil(network.catch(() => {}));
+          return cached;
+        }
+        try {
+          return await network;
+        } catch (e) {
+          // Offline and this exact URL isn't cached: any version beats none
+          const any = await cache.match(req, { ignoreSearch: true });
+          return any || new Response('/* offline */', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain' }
+          });
+        }
+      })
+    );
+    return;
+  }
+
+  // ----- HTML pages : stale-while-revalidate -----
+  // A cached page is shown instantly (this is what makes PWA navigation feel
+  // immediate); the network copy refreshes the cache for the next visit.
+  // Redirected responses are never cached (a redirected response can't be
+  // served to a navigation).
   const accept = req.headers.get('accept') || '';
   if (accept.includes('text/html')) {
     event.respondWith(
-      fetch(req)
-        .then(res => {
-          if (res && res.ok && res.type === 'basic') {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then(c => c.put(req, clone)).catch(() => {});
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached = await cache.match(req);
+        const network = fetch(req).then(res => {
+          if (res && res.ok && res.type === 'basic' && !res.redirected) {
+            cache.put(req, res.clone()).catch(() => {});
           }
           return res;
-        })
-        .catch(() =>
-          caches.match(req).then(cached =>
-            cached || new Response(
-              `<!DOCTYPE html>
-               <html><head><meta charset="utf-8"><title>Offline</title></head>
-               <body style="font-family:sans-serif;padding:2rem;text-align:center;">
-                 <h1>You are offline</h1>
-                 <p>Please reconnect to use the app.</p>
-               </body></html>`,
-              { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-            )
-          )
-        )
+        });
+        if (cached) {
+          event.waitUntil(network.catch(() => {}));
+          return cached;
+        }
+        try {
+          return await network;
+        } catch (e) {
+          return new Response(
+            `<!DOCTYPE html>
+             <html><head><meta charset="utf-8"><title>Offline</title></head>
+             <body style="font-family:sans-serif;padding:2rem;text-align:center;">
+               <h1>You are offline</h1>
+               <p>Please reconnect to use the app.</p>
+             </body></html>`,
+            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          );
+        }
+      })
     );
     return;
   }

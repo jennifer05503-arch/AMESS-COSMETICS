@@ -498,7 +498,7 @@ def get_user_settings(user_id):
     so a schema hiccup never 500s the page."""
     cached = _cache_get_user(user_id)
     if cached is not None:
-        return cached
+        return dict(cached)   # copy: callers can't mutate the shared cache
 
     try:
         row = _fetch_user_settings_row(user_id)
@@ -509,7 +509,7 @@ def get_user_settings(user_id):
     if row:
         data = _row_to_dict(row)
         _cache_set_user(user_id, data)
-        return data
+        return dict(data)
 
     # Row missing — create defaults once, then re-read (no recursion;
     # if create fails silently we still return defaults, not infinite loop).
@@ -522,7 +522,7 @@ def get_user_settings(user_id):
 
     data = _row_to_dict(row) if row else dict(DEFAULT_SETTINGS)
     _cache_set_user(user_id, data)
-    return data
+    return dict(data)
 
 
 def create_default_settings(user_id):

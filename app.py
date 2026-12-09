@@ -5,6 +5,7 @@ from services.product_service import get_all_products as get_all_products_servic
 import os
 import uuid
 import threading
+import time as _time
 from flask import send_from_directory
 from google import genai
 
@@ -188,8 +189,22 @@ app = Flask(__name__)
 # ALL_WRITE_SITES_NOTIFY_V1
 app.secret_key = os.getenv("SECRET_KEY", "temporary-dev-key")
 
+# Compress must be registered FIRST so it runs LAST among after_request hooks
+try:
+    from flask_compress import Compress
+    Compress(app)
+except ImportError:
+    print("⚠️ flask-compress not installed; responses will not be compressed")
+
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = timedelta(days=7)
+
+@app.url_defaults
+def _version_static(endpoint, values):
+    if endpoint == 'static' and 'v' not in values:
+        values['v'] = app.config.get('APP_VERSION', '1')
+
 # ✅ App version / environment — exposed to templates + /settings page
-app.config['APP_VERSION'] = '10.5.6'  # v10.5.6 — Landing page + offline-first release
+app.config['APP_VERSION'] = '10.5.7'  # v10.5.7 — perf + font scaling
 
 # ============================================================
 #  GEMINI AI CLIENT
@@ -851,8 +866,9 @@ def offline_shell():
 
 @app.route('/offline/<path:filename>')
 def offline_asset(filename):
-    return send_from_directory('www', filename)
-
+    resp = send_from_directory('www', filename)
+    resp.headers['Cache-Control'] = 'no-cache'   # revalidate via ETag, still gets 304s
+    return resp
 # ===================== CLAIMS ROUTES =====================
 @app.route('/claims')
 @login_required
@@ -3458,6 +3474,7 @@ from services.settings_service import (
     get_app_settings,
     get_app_settings_cached,
     update_app_settings,
+    invalidate_user_settings_cache,
     APP_SETTINGS_COLUMNS,
 )
 
@@ -3548,6 +3565,7 @@ def api_update_settings():
         merged = {**existing, **filtered}
         success = update_user_settings(user_id, merged)
         if success:
+            invalidate_user_settings_cache(user_id)
             return jsonify({'success': True, 'updated': list(filtered.keys())})
         else:
             return jsonify({'success': False, 'error': 'No settings to update'}), 400
@@ -3590,6 +3608,7 @@ def api_update_app_settings():
     ok, keys, err = update_app_settings(data)
     if not ok:
         return jsonify({'success': False, 'error': err or 'Update failed'}), 400
+    _i18n_cache.clear()
     return jsonify({'success': True, 'updated': keys, 'settings': get_app_settings_cached()})
 
 @app.after_request
@@ -3647,71 +3666,64 @@ def inject_app_settings():
         return {'app_settings': {}}
 
 
-@app.context_processor
-def inject_settings():
-    if 'user_id' in session:
-        try:
-            from services.settings_service import get_user_settings, format_currency, format_date
-            settings = get_user_settings(session.get('user_id'))
-            return {
-                'settings': settings,
-                'format_currency': lambda amount: format_currency(amount, session.get('user_id')),
-                'format_date': lambda dt: format_date(dt, session.get('user_id'))
-            }
-        except:
-            return {'settings': _default_settings()}
-    return {'settings': _default_settings()}
+# ===================== SETTINGS + I18N CONTEXT (cached) =====================
+# Replaces the old inject_settings + inject_i18n processors, which made
+# 4-6 DB round-trips on every page render. User settings are already
+# cached in settings_service; translations are cached here for 5 minutes.
+_i18n_cache = {}   # lang -> (timestamp, dict)
 
 
-# ===================== I18N CONTEXT PROCESSOR =====================
+def _cached_translations(lang):
+    hit = _i18n_cache.get(lang)
+    if hit and (_time.time() - hit[0]) < 300:
+        return hit[1]
+    from services.i18n import translations_for
+    d = translations_for(lang) or {}
+    _i18n_cache[lang] = (_time.time(), d)
+    return d
+
+
 @app.context_processor
-def inject_i18n():
+def inject_settings_and_i18n():
     """
-    Inject a language-bound `t()` into every template, plus the current
-    language code and a serialised dict for JS.
+    Inject settings, a language-bound `t()`, the current language code and
+    the serialised i18n dict for JS into every template.
 
     Usage in templates:
         {{ t('nav.dashboard') }}
         {{ t('settings.low_stock.preset', n=5) }}
     """
+    uid = session.get('user_id')
+    settings = _default_settings()
+    if uid:
+        try:
+            settings = get_user_settings(uid) or settings
+        except Exception:
+            pass
+
+    lang = settings.get('language') or 'en'
     try:
-        from services.i18n import make_translator, translations_for, DEFAULT_LANG
+        i18n = _cached_translations(lang)
     except Exception:
-        # i18n module missing — return a no-op t() so templates never crash
-        def _noop(key, **kw):
-            return key
-        return {'t': _noop, 'current_language': 'en', 'i18n_dict': {}}
+        i18n = {}
 
-    lang = 'en'
-    user_id = session.get('user_id')
-    if user_id:
-        try:
-            from services.settings_service import get_language
-            lang = get_language(user_id) or DEFAULT_LANG
-        except Exception:
-            lang = DEFAULT_LANG
+    def t(key, **kw):
+        s = i18n.get(key, key)
+        if kw and isinstance(s, str):
+            for k, v in kw.items():
+                s = s.replace('{' + str(k) + '}', str(v))
+        return s
 
-    # For anonymous users (login page), still translate — the EN dict
-    # is the fallback, so login screen shows proper labels, not raw keys.
-    if user_id:
-        _translator = make_translator(user_id)
-    else:
-        try:
-            _en = translations_for('en')
-            def _translator(key, **kw):
-                s = _en.get(key, key)
-                if kw and isinstance(s, str):
-                    for _k, _v in kw.items():
-                        s = s.replace('{' + str(_k) + '}', str(_v))
-                return s
-        except Exception:
-            _translator = lambda k, **kw: k
-
-    return {
-        't': _translator,
+    ctx = {
+        'settings': settings,
+        't': t,
         'current_language': lang,
-        'i18n_dict': translations_for(lang),
+        'i18n_dict': i18n,
     }
+    if uid:
+        ctx['format_currency'] = lambda amount: format_currency(amount, uid)
+        ctx['format_date'] = lambda dt: format_date(dt, uid)
+    return ctx
 
 
 # ===================== ARCHIVE API =====================
