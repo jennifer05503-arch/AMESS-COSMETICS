@@ -27,10 +27,17 @@ def log_batch_update(cursor, batch_id, old_data, new_data):
         if old_data[key] != new_data[key]:
             diff[key] = {"old": old_data[key], "new": new_data[key]}
     if diff:
-        cursor.execute("""
-            INSERT INTO batch_update_history (batch_id, changed_fields, updated_at)
-            VALUES (%s, %s, %s)
-        """, (batch_id, json.dumps(diff), datetime.now()))
+        # A failed history insert must never cancel the user's update.
+        cursor.execute("SAVEPOINT batch_history")
+        try:
+            cursor.execute("""
+                INSERT INTO batch_update_history (batch_id, changed_fields, updated_at)
+                VALUES (%s, %s, %s)
+            """, (batch_id, json.dumps(diff, default=str), datetime.now()))
+        except Exception as e:
+            cursor.execute("ROLLBACK TO SAVEPOINT batch_history")
+            print(f"[batch-history] {e}")
+        cursor.execute("RELEASE SAVEPOINT batch_history")
 
 
 # ============================================================
@@ -122,31 +129,24 @@ def _log_page_update(cur, batch_id, old_data, new_data,
             diff[key] = {"old": old_data.get(key), "new": new_data.get(key)}
     if not diff:
         return
-    try:
-        cur.execute("""
-            INSERT INTO batch_update_history
-            (batch_id, changed_fields, source, user_id, username, updated_at)
-            VALUES (%s, %s, 'page', %s, %s, CURRENT_TIMESTAMP)
-        """, (batch_id, _json.dumps(diff), user_id, username))
-        return
-    except Exception:
-        pass
-    try:
-        cur.execute("""
-            INSERT INTO batch_update_history
-            (batch_id, changed_fields, source, user_id, updated_at)
-            VALUES (%s, %s, 'page', %s, CURRENT_TIMESTAMP)
-        """, (batch_id, _json.dumps(diff), user_id))
-        return
-    except Exception:
-        pass
-    try:
-        cur.execute("""
-            INSERT INTO batch_update_history (batch_id, changed_fields, updated_at)
-            VALUES (%s, %s, CURRENT_TIMESTAMP)
-        """, (batch_id, _json.dumps(diff)))
-    except Exception:
-        pass
+    payload = _json.dumps(diff, default=str)
+    attempts = [
+        ("(batch_id, changed_fields, source, user_id, username, updated_at) "
+         "VALUES (%s, %s, 'page', %s, %s, CURRENT_TIMESTAMP)", (batch_id, payload, user_id, username)),
+        ("(batch_id, changed_fields, source, user_id, updated_at) "
+         "VALUES (%s, %s, 'page', %s, CURRENT_TIMESTAMP)", (batch_id, payload, user_id)),
+        ("(batch_id, changed_fields, updated_at) "
+         "VALUES (%s, %s, CURRENT_TIMESTAMP)", (batch_id, payload)),
+    ]
+    for sql, params in attempts:
+        cur.execute("SAVEPOINT page_history")
+        try:
+            cur.execute("INSERT INTO batch_update_history " + sql, params)
+            cur.execute("RELEASE SAVEPOINT page_history")
+            return
+        except Exception:
+            cur.execute("ROLLBACK TO SAVEPOINT page_history")
+            cur.execute("RELEASE SAVEPOINT page_history")
 
 
 def update_product(
@@ -192,7 +192,7 @@ def update_product(
 
         # Fetch current batch and product
         cursor.execute("""
-            SELECT pb.product_id, p.name, p.brand, p.category, p.cost_price, p.selling_price, p.discount,
+            SELECT pb.product_id, p.name, p.brand, p.category, pb.cost_price, pb.selling_price, pb.discount,
                    pb.source, pb.remaining_quantity, pb.quantity, pb.original_quantity, pb.original_date,
                    pb.original_cost_price, pb.original_selling_price, pb.original_discount
             FROM purchase_batches pb
@@ -208,12 +208,14 @@ def update_product(
         old_product_name = result[1]
         old_product_brand = result[2]
         old_category = result[3]
-        old_cost_price = result[4]
-        old_selling_price = result[5]
-        old_discount = result[6]
+        # The batch's own prices (not the product's), as plain floats so that
+        # NULL or Decimal values can never crash the update.
+        old_cost_price = float(result[4] or 0)
+        old_selling_price = float(result[5] or 0)
+        old_discount = float(result[6] or 0)
         old_source = result[7] if len(result) > 7 else 'Unknown'
-        current_remaining = result[8] if len(result) > 8 else 0
-        current_total = result[9] if len(result) > 9 else 0
+        current_remaining = int(result[8] or 0)
+        current_total = int(result[9] or 0)
         original_quantity = result[10] if len(result) > 10 else current_total
         original_date = result[11] if len(result) > 11 else datetime.now()
         original_cost = result[12] if len(result) > 12 else old_cost_price
@@ -221,7 +223,7 @@ def update_product(
         original_discount = result[14] if len(result) > 14 else old_discount
 
         # Guard against double-counting when using fresh-stock mode
-        if not keep_sold_with_old:
+        if update_mode != 'update' and not keep_sold_with_old:
             cursor.execute("""
                 SELECT COUNT(*)
                 FROM purchase_batches
@@ -396,8 +398,8 @@ def update_product(
                 if existing_product:
                     new_product_id = existing_product[0]
                     if keep_sold_with_old:
-                        new_batch_qty = current_remaining
-                        new_batch_remaining = current_remaining
+                        new_batch_qty = new_remaining
+                        new_batch_remaining = new_remaining
                         cursor.execute("""
                             UPDATE purchase_batches
                             SET remaining_quantity = 0, action = 'remaining_moved_to_new_batch'
@@ -437,8 +439,8 @@ def update_product(
                         WHERE id = %s
                     """, (name, brand, category, product_id))
                     if keep_sold_with_old:
-                        new_batch_qty = current_remaining
-                        new_batch_remaining = current_remaining
+                        new_batch_qty = new_remaining
+                        new_batch_remaining = new_remaining
                         cursor.execute("""
                             UPDATE purchase_batches
                             SET remaining_quantity = 0, action = 'remaining_moved_to_new_batch'
@@ -471,8 +473,8 @@ def update_product(
         elif price_changed and not identity_changed:
             if update_mode == 'create' or update_mode == 'auto':
                 if keep_sold_with_old:
-                    new_batch_qty = current_remaining
-                    new_batch_remaining = current_remaining
+                    new_batch_qty = new_remaining
+                    new_batch_remaining = new_remaining
                     cursor.execute("""
                         UPDATE purchase_batches
                         SET remaining_quantity = 0, action = 'remaining_moved_to_new_batch'

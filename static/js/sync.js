@@ -221,7 +221,14 @@ async function savePendingOperation(table, operation, record_id, payload) {
  * Push all pending operations to the server.
  * Called after pullData (to ensure we have latest IDs) and on reconnect.
  */
-async function pushPending() {
+let _pushRunning = null;
+function pushPending() {
+    // Overlapping callers share one run, so an entry is never sent twice.
+    if (!_pushRunning) _pushRunning = _pushPendingNow().finally(() => { _pushRunning = null; });
+    return _pushRunning;
+}
+
+async function _pushPendingNow() {
     if (!navigator.onLine) {
         console.warn('⚠️ pushPending skipped – offline');
         return;
@@ -372,16 +379,25 @@ async function pushPending() {
                 throw new Error(`No endpoint defined for ${op.table} ${op.operation}`);
             }
 
-            const res = await fetch(url, {
-                method: method,
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(payload)
-            });
+            let res;
+            try {
+                res = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify(payload)
+                });
+            } catch (networkError) {
+                networkError.temporary = true;
+                throw networkError;
+            }
 
             if (!res.ok) {
                 const errorData = await res.json().catch(() => ({}));
-                throw new Error(errorData.error || `HTTP ${res.status}`);
+                const failure = new Error(errorData.error || `HTTP ${res.status}`);
+                // Logged out or server briefly down: not the entry's fault
+                failure.temporary = [401, 502, 503, 504].includes(res.status);
+                throw failure;
             }
 
             const result = await res.json();
@@ -411,6 +427,10 @@ async function pushPending() {
             //  one-shot — replay is structurally impossible.
             // ============================================================
             await db.pending_ops.delete(op.id);
+            // Drop the temporary offline copy; the next pull brings the real row
+            if (op.table === 'batches' && String(op.record_id).startsWith('temp_')) {
+                await db.batches.delete(op.record_id);
+            }
             successCount++;
 
             console.log(`✅ Synced op ${op.id} (${op.table} ${op.operation}${wasCreate ? ' [create]' : ' [update]'})`);
@@ -424,13 +444,18 @@ async function pushPending() {
             //  dead-letter the row (synced = -1) so it can never loop
             //  forever and block the rest of the queue.
             // ============================================================
+            if (err.temporary) {   // keep it pending, don't use up an attempt
+                await db.pending_ops.update(op.id, { last_error: err.message });
+                failCount++;
+                continue;
+            }
             const attempts = (op.attempts || 0) + 1;
             if (attempts >= MAX_ATTEMPTS) {
-                await db.pending_ops.update(op.id, { attempts, synced: -1 });
+                await db.pending_ops.update(op.id, { attempts, synced: -1, last_error: err.message });
                 console.error(`💀 Op ${op.id} failed ${attempts} times — dead-lettered:`, err.message);
                 deadCount++;
             } else {
-                await db.pending_ops.update(op.id, { attempts });
+                await db.pending_ops.update(op.id, { attempts, last_error: err.message });
                 console.warn(`❌ Push failed for op ${op.id} (attempt ${attempts}/${MAX_ATTEMPTS}):`, err.message);
                 failCount++;
             }

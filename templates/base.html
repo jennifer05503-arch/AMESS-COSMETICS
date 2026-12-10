@@ -1951,7 +1951,7 @@
     if (installButton) {
         window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; installButton.classList.remove('hidden'); });
         installButton.addEventListener('click', () => {
-            if (!deferredPrompt) { Notifications.info('Install not available', 'Use your browser menu → "Install app".'); return; }
+            if (!deferredPrompt) { Notifications.info('Install not available', 'Chrome is not offering the full app right now. Reload and try again. Do not use "Create shortcut".'); return; }
             document.getElementById('installPasswordModal').classList.add('active');
             document.getElementById('installPasswordInput').value = '';
             document.getElementById('installErrorMsg').classList.remove('show');
@@ -2427,7 +2427,7 @@
 (function () {
     'use strict';
 
-    var SW_URL = '/sw.js?v=128';
+    var SW_URL = '/sw.js?v=129';
     var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
     var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
     var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus

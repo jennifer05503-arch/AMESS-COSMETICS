@@ -885,9 +885,10 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         var d = getDb();
         if (!d) return [];
         try {
-            var ops = await d.pending_ops.where('table').equals('batches').and(function (op) { return op.synced === 0; }).toArray();
+            var ops = await d.pending_ops.where('table').equals('batches').and(function (op) { return op.synced === 0 || op.synced === -1; }).toArray();
             return ops.map(function (op) {
-                return { id: op.id, type: op.operation === 'add' ? 'add' : 'update', batchId: op.record_id, data: op.payload, timestamp: op.timestamp };
+                return { id: op.id, type: op.operation === 'add' ? 'add' : 'update', batchId: op.record_id, data: op.payload, timestamp: op.timestamp,
+                         failed: op.synced === -1, error: op.last_error || '' };
             });
         } catch (e) {
             console.warn('Error reading pending ops:', e);
@@ -899,7 +900,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         var d = getDb();
         if (!d) return;
         try {
-            var count = await d.pending_ops.where('table').equals('batches').and(function (op) { return op.synced === 0; }).count();
+            var count = await d.pending_ops.where('table').equals('batches').and(function (op) { return op.synced === 0 || op.synced === -1; }).count();
             var badge = $('pendingCount');
             if (badge) { badge.textContent = count; badge.classList.toggle('hidden', count === 0); }
         } catch (e) { console.warn('Error updating pending badge:', e); }
@@ -911,6 +912,10 @@ body.dark-theme .pp-link { color: var(--gold-light); }
     // always an update (PUT), even if a stale op says 'add' — avoids duplicates.
     function routePending(item) {
         var rawId = String(item.batchId || '');
+        // Older "create new batch" entries were queued under a temp id.
+        if (!/^\d+$/.test(rawId) && item.data.update_mode && /^\d+$/.test(String(item.data.batch_id))) {
+            rawId = String(item.data.batch_id);
+        }
         var isNumeric = /^\d+$/.test(rawId);
         if (item.type === 'add' && !isNumeric) return { url: '/api/purchases', method: 'POST' };
         if (isNumeric) {
@@ -936,6 +941,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
                                 '<span class="pp-chip ' + (p.type === 'add' ? 'pp-chip--green' : 'pp-chip--amber') + '">' + (p.type === 'add' ? '➕ Add' : '✏️ Update') + '</span>' +
                                 (p.batchId ? '<span class="pp-chip pp-chip--neutral">Batch #' + escapeHtml(p.batchId) + '</span>' : '') +
                                 (dd.update_mode ? '<span class="pp-chip pp-chip--blue">mode: ' + escapeHtml(dd.update_mode) + '</span>' : '') +
+                                (p.failed ? '<span class="pp-chip pp-chip--amber">⚠️ Failed</span>' : '') +
                             '</div>' +
                             '<h3 class="pp-card__name" style="margin-top:6px;">' + escapeHtml(dd.name) + ' <small>(' + escapeHtml(dd.brand) + ')</small></h3>' +
                             '<div class="pp-money">' +
@@ -945,6 +951,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
                                 (dd.discount ? '<span>Discount <b>' + formatMoney(dd.discount) + '</b></span>' : '') +
                             '</div>' +
                             '<div class="pp-card__meta"><span>Category: ' + escapeHtml(dd.category || RAW_CAT) + '</span><span>Source: ' + escapeHtml(dd.source || 'Unknown') + '</span><span>' + escapeHtml(formatDate(p.timestamp)) + '</span></div>' +
+                            (p.error ? '<div class="pp-sub">Last error: ' + escapeHtml(p.error) + '</div>' : '') +
                         '</div>' +
                         '<div class="pp-card__actions" style="flex-direction:column;">' +
                             '<button type="button" class="pp-btn pp-btn--success pp-btn--sm" data-act="sync-one" data-index="' + i + '">🔄 Sync</button>' +
@@ -972,14 +979,17 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             var route = routePending(item);
             if (!route) throw new Error('Cannot route pending item: no numeric batch id');
             var res = await fetch(route.url, { method: route.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item.data) });
-            if (!res.ok) throw new Error('HTTP error! status: ' + res.status);
+            if (!res.ok) {
+                var why = await res.json().catch(function () { return {}; });
+                throw new Error(why.error || ('HTTP error! status: ' + res.status));
+            }
             var data = await res.json();
             if (data.success) {
-                await getDb().pending_ops.delete(item.id);
+                await dropSyncedItem(item);
                 ok = true;
                 toast('✅ ' + (item.type === 'add' ? 'Added' : 'Updated') + ' successfully!', 'ok');
                 await viewPendingPurchases();
-                loadPurchases(true);
+                loadPurchases(false);
             } else {
                 toast('Error: ' + data.error, 'err');
             }
@@ -993,8 +1003,8 @@ body.dark-theme .pp-link { color: var(--gold-light); }
 
     async function syncAllPendingPurchases() {
         if (isSubmitting) return;
-        var pending = await getPendingPurchases();
-        if (pending.length === 0) { toast('No pending items to sync.', 'warn'); return; }
+        var pending = (await getPendingPurchases()).filter(function (p) { return !p.failed; });
+        if (pending.length === 0) { toast('Nothing to sync. Retry failed items one at a time.', 'warn'); return; }
         if (!confirm('Sync all ' + pending.length + ' pending purchase(s)?')) return;
         isSubmitting = true;
         showBusy('Syncing ' + pending.length + ' purchase(s)…');
@@ -1008,12 +1018,12 @@ body.dark-theme .pp-link { color: var(--gold-light); }
                     var res = await fetch(route.url, { method: route.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item.data) });
                     if (res.ok) {
                         var data = await res.json();
-                        if (data.success) { await getDb().pending_ops.delete(item.id); ok++; } else { fail++; }
+                        if (data.success) { await dropSyncedItem(item); ok++; } else { fail++; }
                     } else { fail++; }
                 } catch (e) { fail++; }
             }
             await viewPendingPurchases();
-            loadPurchases(true);
+            loadPurchases(false);
             toast('✅ Synced: ' + ok + '  |  ❌ Failed: ' + fail, fail ? 'warn' : 'ok');
         } finally {
             isSubmitting = false;
@@ -1021,12 +1031,19 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         }
     }
 
+    // Remove a queue entry and any temporary local batch made for it
+    async function dropSyncedItem(item) {
+        var d = getDb();
+        await d.pending_ops.delete(item.id);
+        if (String(item.batchId).indexOf('temp_') === 0) await d.batches.delete(item.batchId);
+    }
+
     async function removePendingItem(index) {
         var pending = await getPendingPurchases();
         var item = pending[index];
         if (!item) return;
         if (!confirm('Remove pending ' + (item.type === 'add' ? 'addition' : 'update') + ' for "' + item.data.name + '"?')) return;
-        await getDb().pending_ops.delete(item.id);
+        await dropSyncedItem(item);
         viewPendingPurchases();
     }
 
@@ -1034,7 +1051,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
         var pending = await getPendingPurchases();
         if (pending.length === 0) { toast('No pending items to clear.', 'warn'); return; }
         if (!confirm('Delete all ' + pending.length + ' pending purchase(s)? This cannot be undone.')) return;
-        for (var i = 0; i < pending.length; i++) await getDb().pending_ops.delete(pending[i].id);
+        for (var i = 0; i < pending.length; i++) await dropSyncedItem(pending[i]);
         viewPendingPurchases();
     }
 
@@ -1616,115 +1633,106 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             payload.batch_id = parseInt(batchId, 10);
         }
 
-        var d = getDb();
-        if (d) {
+        var isEdit = actionType !== 'add' && !!batchId;
+
+        // Online: save straight to the server, so the chosen mode is applied
+        // right away and a real server error is shown instead of "pending".
+        if (navigator.onLine) {
+            var res = null;
             try {
-                var localBatchId = batchId;
-                if (actionType === 'add' || actionType === 'create') {
-                    var tempId = 'temp_' + Date.now();
-                    localBatchId = tempId;
-                    var product = await d.products.where({ name: payload.name, brand: payload.brand }).first();
-                    if (!product) {
-                        var newProductId = 'prod_' + Date.now();
-                        await d.products.add({
-                            id: newProductId, name: payload.name, brand: payload.brand,
-                            category: payload.category, cost_price: payload.cost_price,
-                            selling_price: payload.selling_price, stock: payload.quantity, discount: payload.discount
-                        });
-                        product = { id: newProductId };
-                    }
-                    var nowIso = new Date().toISOString();
-                    await d.batches.add({
-                        id: tempId, product_id: product.id,
-                        quantity: payload.quantity, remaining_quantity: payload.quantity,
-                        cost_price: payload.cost_price, selling_price: payload.selling_price, discount: payload.discount,
-                        date: nowIso, action: 'added', source: payload.source || 'Unknown',
-                        claimed_quantity: 0, sold_quantity: 0,
-                        original_quantity: payload.quantity, original_date: nowIso,
-                        original_cost_price: payload.cost_price, original_selling_price: payload.selling_price,
-                        original_discount: payload.discount
-                    });
-                    await d.products.update(product.id, { stock: (product.stock || 0) + payload.quantity });
-                } else if (actionType === 'update' || actionType === 'auto') {
-                    var oldBatch = await d.batches.get(batchId);
-                    if (!oldBatch) throw new Error('Batch not found locally');
+                res = await fetch(isEdit ? '/api/purchases/' + batchId : '/api/purchases', {
+                    method: isEdit ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+            } catch (networkError) {
+                console.warn('Network error, saving purchase offline:', networkError);
+            }
+            if (res) {
+                var data = null;
+                try { data = await res.json(); } catch (_) {}
+                if (!res.ok || !data || !data.success) {
+                    toast('Not saved: ' + ((data && data.error) || ('server error ' + res.status)), 'err');
+                    return false;   // form keeps the user's values
+                }
+                if (isEdit) await dropQueuedEdits(batchId);
+                toast('✅ ' + catSingular() + (isEdit ? ' purchase updated!' : ' purchase added!'), 'ok');
+                resetForm();
+                loadPurchases(false);
+                return true;
+            }
+        }
+
+        // Offline: queue the change, keeping the real batch id for edits.
+        var d = getDb();
+        if (!d) { toast('You are offline and local storage is unavailable.', 'err'); return false; }
+        try {
+            var recordId = isEdit ? batchId : 'temp_' + Date.now();
+            if (actionType === 'add') {
+                var product = await d.products.where({ name: payload.name, brand: payload.brand }).first();
+                if (!product) {
+                    product = { id: 'prod_' + Date.now(), name: payload.name, brand: payload.brand,
+                        category: payload.category, cost_price: payload.cost_price,
+                        selling_price: payload.selling_price, stock: 0, discount: payload.discount };
+                    await d.products.add(product);
+                }
+                var nowIso = new Date().toISOString();
+                await d.batches.add({
+                    id: recordId, product_id: product.id,
+                    quantity: payload.quantity, remaining_quantity: payload.quantity,
+                    cost_price: payload.cost_price, selling_price: payload.selling_price, discount: payload.discount,
+                    date: nowIso, action: 'added', source: payload.source || 'Unknown',
+                    claimed_quantity: 0, sold_quantity: 0,
+                    original_quantity: payload.quantity, original_date: nowIso,
+                    original_cost_price: payload.cost_price, original_selling_price: payload.selling_price,
+                    original_discount: payload.discount
+                });
+                await d.products.update(product.id, { stock: (product.stock || 0) + payload.quantity });
+            } else if (actionType === 'update') {
+                var oldBatch = await d.batches.get(batchId);
+                if (oldBatch) {
                     // same delta rule as the server (see computeNewRemaining)
-                    var delta = (parseInt(payload.quantity, 10) || 0) - (parseInt(oldBatch.quantity, 10) || 0);
-                    var newRemaining = Math.max((parseInt(oldBatch.remaining_quantity, 10) || 0) + delta, 0);
                     await d.batches.update(batchId, {
-                        quantity: payload.quantity, remaining_quantity: newRemaining,
+                        quantity: payload.quantity,
+                        remaining_quantity: computeNewRemaining(oldBatch, payload.quantity),
                         cost_price: payload.cost_price, selling_price: payload.selling_price,
                         discount: payload.discount, action: 'updated', source: payload.source || 'Unknown'
                     });
                 }
-
-                await d.pending_ops.add({
-                    table: 'batches',
-                    operation: actionType === 'add' ? 'add' : 'update',
-                    record_id: localBatchId,
-                    payload: payload,
-                    timestamp: new Date().toISOString(),
-                    attempts: 0,
-                    synced: 0
-                });
-
-                if (navigator.onLine && typeof pushPending === 'function') await pushPending();
-
-                toast(catSingular() + ' purchase saved locally' + (navigator.onLine ? ' and synced.' : '. Will sync when online.'), 'ok');
-                resetForm();
-                loadPurchases();
-                refreshPendingCount();
-                return true;
-            } catch (err) {
-                console.error('Dexie write error:', err);
-                toast('Error saving locally: ' + err.message, 'err');
-                return false;
             }
-        }
-
-        // Fallback: straight to the API when Dexie is not available
-        try {
-            var url = '/api/purchases';
-            var method = 'POST';
-            if (actionType === 'update' || (editMode && batchId)) {
-                url = '/api/purchases/' + batchId;
-                method = 'PUT';
-                payload.update_mode = actionType === 'create' ? 'create' : 'update';
-            }
-            var res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            if (!res.ok) {
-                var errorData = await res.json();
-                throw new Error(errorData.error || ('HTTP error! status: ' + res.status));
-            }
-            var data = await res.json();
-            if (data.success) {
-                toast(editMode ? '✅ ' + catSingular() + ' purchase updated!' : '✅ ' + catSingular() + ' purchase added!', 'ok');
-                resetForm();
-                loadPurchases(false);
-                return true;
-            } else {
-                toast('Error: ' + data.error, 'err');
-                return false;
-            }
-        } catch (error) {
-            console.warn('Network error, saving purchase offline:', error);
-            // keep the user's real choice when falling back to offline
-            if (actionType === 'create') {
-                payload.update_mode = 'create';
-                if (payload.keep_sold_with_old === undefined) payload.keep_sold_with_old = true;
-            } else if (actionType === 'update') {
-                payload.update_mode = 'update';
-            } else if (actionType === 'auto' && batchId) {
-                payload.update_mode = 'auto';
-            }
-            if (batchId && /^\d+$/.test(String(batchId))) payload.batch_id = parseInt(batchId, 10);
-            var queuedOp = (actionType === 'add' && !batchId) ? 'add' : 'update';
-            await savePendingPurchase(payload, queuedOp, batchId);
+            await d.pending_ops.add({
+                table: 'batches',
+                operation: isEdit ? 'update' : 'add',
+                record_id: recordId,
+                payload: payload,
+                timestamp: new Date().toISOString(),
+                attempts: 0,
+                synced: 0
+            });
             toast('⚠️ You are offline. Purchase saved locally and will be synced later.', 'warn');
             resetForm();
-            loadPurchases();
+            loadPurchases(true);
+            refreshPendingCount();
             return true;
+        } catch (err) {
+            console.error('Dexie write error:', err);
+            toast('Error saving locally: ' + err.message, 'err');
+            return false;
         }
+    }
+
+    // A newer saved edit replaces older queued ones, so a later sync
+    // cannot overwrite it with stale values.
+    async function dropQueuedEdits(batchId) {
+        var d = getDb();
+        if (!d) return;
+        try {
+            await d.pending_ops.where('table').equals('batches')
+                .and(function (op) { return String(op.record_id) === String(batchId) ||
+                    String((op.payload || {}).batch_id) === String(batchId); })
+                .delete();
+        } catch (e) { console.warn('Could not clear old queued edits:', e); }
+        refreshPendingCount();
     }
 
     // ---------- edit / reset ----------
@@ -1808,7 +1816,7 @@ body.dark-theme .pp-link { color: var(--gold-light); }
             document.body.appendChild(a);
             a.click();
             a.remove();
-            window.URL.revokeObjectURL(url);
+            setTimeout(function () { window.URL.revokeObjectURL(url); }, 30000);
         } catch (err) {
             toast('❌ Failed to generate PDF: ' + err.message, 'err');
             console.error('PDF generation error:', err);

@@ -204,7 +204,7 @@ def _version_static(endpoint, values):
         values['v'] = app.config.get('APP_VERSION', '1')
 
 # ✅ App version / environment — exposed to templates + /settings page
-app.config['APP_VERSION'] = '10.5.7'  # v10.5.7 — perf + font scaling
+app.config['APP_VERSION'] = '10.5.8'  # v10.5.8 — purchase save, sync and PDF fixes
 
 # ============================================================
 #  GEMINI AI CLIENT
@@ -1550,6 +1550,19 @@ def api_suggest_category():
         suggestions = [s for s in suggestions if s.get('category') != exclude_category]
     return jsonify(suggestions)
 
+def _pdf_num(value):
+    """Number for PDF maths; blank, NULL or text values count as 0."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _pdf_text(value):
+    """Escape &, < and > so product names cannot break ReportLab paragraphs."""
+    return str('' if value is None else value).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
 @app.route('/api/purchases/pdf', methods=['POST'])
 @login_required
 def api_purchases_pdf():
@@ -1634,34 +1647,37 @@ def api_purchases_pdf():
                 except:
                     date_str = str(date_str)[:16]
 
-            qty = p.get("quantity", 0)
-            remaining = p.get("remaining_quantity", 0)
-            claimed = p.get("claimed_quantity", 0)
+            qty = int(_pdf_num(p.get("quantity")))
+            remaining = int(_pdf_num(p.get("remaining_quantity")))
+            claimed = int(_pdf_num(p.get("claimed_quantity")))
             sold = qty - remaining
-            cost = p.get("cost_price", 0)
+            cost = _pdf_num(p.get("cost_price"))
+            discount = _pdf_num(p.get("discount"))
+            line_total = _pdf_num(p.get("total_cost"))
+            selling = _pdf_num(p.get("selling_price"))
 
             # Ensure all are strings; None becomes ''
             row = [
-                Paragraph(str(p.get("batch_id", '') or ''), cell_style),
-                Paragraph(str(p.get("name", '') or ''), cell_style),
-                Paragraph(str(p.get("brand", '') or ''), cell_style),
+                Paragraph(_pdf_text(p.get("batch_id")), cell_style),
+                Paragraph(_pdf_text(p.get("name")), cell_style),
+                Paragraph(_pdf_text(p.get("brand")), cell_style),
                 Paragraph(str(qty), cell_style),
                 Paragraph(str(remaining), cell_style),
                 Paragraph(str(sold), cell_style),
                 Paragraph(str(claimed), cell_style),
                 Paragraph(f"₵{cost:.2f}", cell_style),
-                Paragraph(f"₵{p.get('discount', 0):.2f}", cell_style),
-                Paragraph(f"₵{p.get('total_cost', 0):.2f}", cell_style),
-                Paragraph(f"₵{p.get('selling_price', 0):.2f}", cell_style),
-                Paragraph(str(p.get('source', 'Unknown') or ''), cell_style),
-                Paragraph(date_str, cell_style)
+                Paragraph(f"₵{discount:.2f}", cell_style),
+                Paragraph(f"₵{line_total:.2f}", cell_style),
+                Paragraph(f"₵{selling:.2f}", cell_style),
+                Paragraph(_pdf_text(p.get('source') or 'Unknown'), cell_style),
+                Paragraph(_pdf_text(date_str), cell_style)
             ]
             table_data.append(row)
 
             total_qty += qty
-            total_cost += p.get("total_cost", 0)
-            total_discount += p.get("discount", 0)
-            total_selling += p.get("selling_price", 0) * qty
+            total_cost += line_total
+            total_discount += discount
+            total_selling += selling * qty
             total_claimed += claimed
             total_claimed_cost += claimed * cost
             total_sold_summary += sold
@@ -1808,22 +1824,6 @@ def api_update_purchase(batch_id):
         update_mode = data.get('update_mode', 'auto')
         keep_sold_with_old = data.get('keep_sold_with_old', True)
 
-        new_batch_id = update_product(
-            batch_id=batch_id,
-            name=data['name'],
-            brand=data['brand'],
-            category=data.get('category', 'Accessory'),
-            quantity=int(data['quantity']),
-            cost_price=float(data['cost_price']),
-            discount=float(data.get('discount', 0) or 0),
-            selling_price=float(data['selling_price']),
-            source=data.get('source', 'Unknown'),
-            update_mode=update_mode,
-            keep_sold_with_old=keep_sold_with_old,
-            user_id=session.get('user_id'),
-            username=session.get('username'),
-        )
-
         # Capture OLD values for the notification diff (before edit)
         _old_snapshot = {}
         try:
@@ -1849,6 +1849,22 @@ def api_update_purchase(batch_id):
             _c.close()
         except Exception as _e:
             print(f"[page_update-snap] {_e}")
+
+        new_batch_id = update_product(
+            batch_id=batch_id,
+            name=data['name'],
+            brand=data['brand'],
+            category=data.get('category', 'Accessory'),
+            quantity=int(data['quantity']),
+            cost_price=float(data['cost_price']),
+            discount=float(data.get('discount', 0) or 0),
+            selling_price=float(data['selling_price']),
+            source=data.get('source', 'Unknown'),
+            update_mode=update_mode,
+            keep_sold_with_old=keep_sold_with_old,
+            user_id=session.get('user_id'),
+            username=session.get('username'),
+        )
 
         # Mark the resulting batch as edited on this page
         try:
@@ -1949,7 +1965,9 @@ def api_add_purchase():
                 # Force in-place update regardless of what the client sent.
                 # We reuse the PUT handler so behaviour stays consistent
                 # (it already validates fields and reads update_mode).
-                data['update_mode'] = 'update'
+                # Respect an explicit 'create' choice; anything else stays in place.
+                if data.get('update_mode') != 'create':
+                    data['update_mode'] = 'update'
                 # keep_sold_with_old is irrelevant for update mode but be explicit
                 data['keep_sold_with_old'] = data.get('keep_sold_with_old', True)
                 return api_update_purchase(incoming_batch_id)
@@ -2910,7 +2928,7 @@ def api_today_sales_pdf():
 
     elements.append(Paragraph("Sales Report", styles['Title']))
     elements.append(Spacer(1, 0.2*cm))
-    elements.append(Paragraph(period_text, styles['Normal']))
+    elements.append(Paragraph(_pdf_text(period_text), styles['Normal']))
     elements.append(Spacer(1, 0.2*cm))
 
     # ---------- Compute totals with safe conversion ----------
@@ -3018,14 +3036,14 @@ def api_today_sales_pdf():
         item_profit = (selling_price - cost_price) * quantity if is_admin else 0
 
         status = "Deleted Batch" if sale.get('is_deleted_batch') else "Active"
-        payment_display = sale.get('payment_method', 'cash').upper()
+        payment_display = str(sale.get('payment_method') or 'cash').upper()
         if sale.get('cheque_number'):
             payment_display += f" #{sale['cheque_number']}"
 
         row = [
-            Paragraph(str(sale.get('name', '') or ''), cell_style),
-            Paragraph(str(sale.get('brand', '') or ''), cell_style),
-            Paragraph(str(sale.get('category', '') or ''), cell_style),
+            Paragraph(_pdf_text(sale.get('name')), cell_style),
+            Paragraph(_pdf_text(sale.get('brand')), cell_style),
+            Paragraph(_pdf_text(sale.get('category')), cell_style),
             Paragraph(str(quantity), cell_style),
             Paragraph(f"₵{selling_price:.2f}", cell_style),
             Paragraph(f"₵{subtotal:.2f}", cell_style),
@@ -3043,10 +3061,10 @@ def api_today_sales_pdf():
             row.append(Paragraph(str(batch_id if batch_id != -1 else 'DELETED'), cell_style))
 
         row.extend([
-            Paragraph(str(sale.get('sale_date', '') or ''), cell_style),
-            Paragraph(payment_display, cell_style),
+            Paragraph(_pdf_text(sale.get('sale_date')), cell_style),
+            Paragraph(_pdf_text(payment_display), cell_style),
             Paragraph(status, cell_style),
-            Paragraph(str(sale.get('username', 'Unknown') or ''), cell_style)
+            Paragraph(_pdf_text(sale.get('username') or 'Unknown'), cell_style)
         ])
 
         table_data.append(row)
