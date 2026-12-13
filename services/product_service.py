@@ -2,6 +2,85 @@ from database.db import get_connection
 from datetime import datetime
 
 
+# ============================================================
+#  deleted_products SCHEMA SELF-HEAL
+#  The live table was missing columns (e.g. cost_price) that every
+#  delete / update below inserts into, which made deletes fail with:
+#     column "cost_price" of relation "deleted_products" does not exist
+#  This adds any missing column once per server start. It is safe
+#  to call repeatedly and never raises.
+# ============================================================
+_DP_COLUMNS = [
+    ("name", "TEXT"),
+    ("brand", "TEXT"),
+    ("cost_price", "NUMERIC(12,2) DEFAULT 0"),
+    ("selling_price", "NUMERIC(12,2) DEFAULT 0"),
+    ("stock", "INTEGER DEFAULT 0"),
+    ("category", "TEXT"),
+    ("discount", "NUMERIC(12,2) DEFAULT 0"),
+    ("action", "TEXT"),
+    ("source", "TEXT"),
+    ("batch_id", "INTEGER"),
+    ("batch_quantity", "INTEGER"),
+    ("batch_remaining", "INTEGER"),
+    ("product_id", "INTEGER"),
+    ("deleted_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP"),
+]
+_dp_ready = False
+
+
+def ensure_deleted_products_schema():
+    global _dp_ready
+    if _dp_ready:
+        return
+    conn = None
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        for col, typ in _DP_COLUMNS:
+            try:
+                # Postgres
+                cur.execute(f"ALTER TABLE deleted_products ADD COLUMN IF NOT EXISTS {col} {typ}")
+                conn.commit()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                try:
+                    # SQLite has no IF NOT EXISTS; a duplicate-column error is fine
+                    cur.execute(f"ALTER TABLE deleted_products ADD COLUMN {col} {typ}")
+                    conn.commit()
+                except Exception:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+        _dp_ready = True
+        print("✅ deleted_products schema verified")
+    except Exception as e:
+        print(f"⚠️ ensure_deleted_products_schema: {e}")
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+def _delete_optional(cursor, sql, params=()):
+    """Run a DELETE against a table that may not exist in every database
+    (e.g. product_units). Uses a SAVEPOINT so a missing table cannot abort
+    the surrounding transaction."""
+    cursor.execute("SAVEPOINT sp_optional")
+    try:
+        cursor.execute(sql, params)
+        cursor.execute("RELEASE SAVEPOINT sp_optional")
+    except Exception:
+        cursor.execute("ROLLBACK TO SAVEPOINT sp_optional")
+        cursor.execute("RELEASE SAVEPOINT sp_optional")
+
+
 # ---------------- RECALCULATE STOCK ----------------
 def recalc_stock(cursor, product_id):
     cursor.execute("""
@@ -16,6 +95,7 @@ def recalc_stock(cursor, product_id):
 
 # ---------------- DELETE SINGLE BATCH (KEEPS HISTORY) ----------------
 def delete_batch(batch_id):
+    ensure_deleted_products_schema()
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -56,6 +136,7 @@ def delete_batch(batch_id):
 
 # ---------------- DELETE SINGLE BATCH (CLEAN EVERYTHING) ----------------
 def delete_batch_clean_all(batch_id):
+    ensure_deleted_products_schema()
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -97,6 +178,7 @@ def delete_batch_clean_all(batch_id):
 
 # ---------------- DELETE FULL PRODUCT (KEEPS HISTORY) ----------------
 def delete_product_keep_history(product_id):
+    ensure_deleted_products_schema()
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -129,12 +211,14 @@ def delete_product_keep_history(product_id):
 
         # ✅ Delete dependents BEFORE purchase_batches / products.
         #    - claims: FK on batch_id (created elsewhere) blocks purchase_batches delete
-        #    - product_units: FK on product_id blocks products delete (SQLite)
+        #    - product_units: FK on product_id blocks products delete (SQLite).
+        #      Optional table, so it is deleted through a SAVEPOINT: a database
+        #      without it must not abort the whole delete.
         cursor.execute(
             "DELETE FROM claims WHERE batch_id IN "
             "(SELECT id FROM purchase_batches WHERE product_id = %s)",
             (product_id,))
-        cursor.execute("DELETE FROM product_units WHERE product_id = %s", (product_id,))
+        _delete_optional(cursor, "DELETE FROM product_units WHERE product_id = %s", (product_id,))
 
         cursor.execute("DELETE FROM purchase_batches WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM products WHERE id = %s", (product_id,))
@@ -148,6 +232,7 @@ def delete_product_keep_history(product_id):
 
 # ---------------- DELETE PRODUCT (CLEAN EVERYTHING) ----------------
 def delete_product_clean_all(product_id):
+    ensure_deleted_products_schema()
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -168,7 +253,7 @@ def delete_product_clean_all(product_id):
             "DELETE FROM claims WHERE batch_id IN "
             "(SELECT id FROM purchase_batches WHERE product_id = %s)",
             (product_id,))
-        cursor.execute("DELETE FROM product_units WHERE product_id = %s", (product_id,))
+        _delete_optional(cursor, "DELETE FROM product_units WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM sales_items WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM purchase_batches WHERE product_id = %s", (product_id,))
         cursor.execute("DELETE FROM products WHERE id = %s", (product_id,))
@@ -183,6 +268,7 @@ def delete_product_clean_all(product_id):
 
 # ---------------- UPDATE BATCH (WITH SOURCE PARAMETER) ----------------
 def update_product(batch_id, name, brand, category, quantity, cost_price, discount, selling_price, source=None):
+    ensure_deleted_products_schema()
     quantity = int(quantity)
     cost_price = float(cost_price)
     discount = float(discount or 0)

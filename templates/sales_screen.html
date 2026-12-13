@@ -169,11 +169,17 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
 .sl-pay span { font-size: 0.78rem; color: var(--text-light); }
 
 /* ---------- Toast ---------- */
-#slToasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 950; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
-.sl-toast { background: #16120B; color: #EFE6D0; border: 1px solid rgba(200,162,74,.45); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 14px; font-size: 0.86rem; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: slIn .25s ease; pointer-events: auto; white-space: pre-line; }
+#slToasts { position: fixed; bottom: 16px; right: 16px; z-index: 99999995; display: flex; flex-direction: column; gap: 10px; width: min(92vw, 380px); pointer-events: none; }
+.sl-toast { display: flex; align-items: flex-start; gap: 10px; background: #16120B; color: #EFE6D0; border: 1px solid rgba(200,162,74,.45); border-left: 5px solid var(--gold); border-radius: 14px; padding: 12px 12px 12px 14px; box-shadow: 0 16px 40px rgba(0,0,0,.45); animation: slIn .25s ease; pointer-events: auto; transition: opacity .25s, transform .25s; }
+.sl-toast__icon { font-size: 1.15rem; line-height: 1.3; }
+.sl-toast__body { flex: 1; min-width: 0; }
+.sl-toast__title { font-weight: 700; font-size: 0.9rem; }
+.sl-toast__msg { font-size: 0.84rem; margin-top: 2px; white-space: pre-line; overflow-wrap: anywhere; }
+.sl-toast__x { background: none; border: 0; color: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; opacity: .7; padding: 0 4px; }
 .sl-toast--ok { border-left-color: var(--success); }
 .sl-toast--warn { border-left-color: var(--warning); }
 .sl-toast--err { border-left-color: var(--danger); }
+.sl-toast.is-leaving { opacity: 0; transform: translateX(20px); }
 @keyframes slIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (max-width: 640px) {
@@ -383,18 +389,69 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
         });
     }
-    function toast(msg, type) {
+    // ---------- notifications ----------
+    var TOAST_KINDS = {
+        ok:   { icon: '✅', title: 'Success',          ms: 4000 },
+        warn: { icon: '⚠️', title: 'Please check',     ms: 8000 },
+        err:  { icon: '⛔', title: 'Problem',          ms: 15000 },
+        info: { icon: 'ℹ️', title: 'Notice',           ms: 4000 }
+    };
+    function dismissToast(el) {
+        el.classList.add('is-leaving');
+        setTimeout(function () { el.remove(); }, 260);
+    }
+    function toast(msg, type, title) {
         var box = $('slToasts');
         if (!box) { alert(msg); return; }
+        var kind = TOAST_KINDS[type] || TOAST_KINDS.info;
+        var text = String(msg);
+        // do not stack the same message twice
+        Array.prototype.slice.call(box.children).forEach(function (c) { if (c.getAttribute('data-msg') === text) c.remove(); });
+        while (box.children.length >= 4) box.firstChild.remove();
         var el = document.createElement('div');
-        el.className = 'sl-toast' + (type === 'ok' ? ' sl-toast--ok' : type === 'warn' ? ' sl-toast--warn' : type === 'err' ? ' sl-toast--err' : '');
-        el.textContent = msg;
+        el.className = 'sl-toast sl-toast--' + (TOAST_KINDS[type] ? type : 'info');
+        el.setAttribute('role', type === 'err' ? 'alert' : 'status');
+        el.setAttribute('data-msg', text);
+        el.innerHTML = '<span class="sl-toast__icon">' + kind.icon + '</span>' +
+            '<div class="sl-toast__body"><div class="sl-toast__title">' + esc(title || kind.title) + '</div>' +
+            '<div class="sl-toast__msg">' + esc(text) + '</div></div>' +
+            '<button type="button" class="sl-toast__x" aria-label="Close">&times;</button>';
+        el.querySelector('.sl-toast__x').addEventListener('click', function () { dismissToast(el); });
         box.appendChild(el);
-        setTimeout(function () {
-            el.style.transition = 'opacity .3s';
-            el.style.opacity = '0';
-            setTimeout(function () { el.remove(); }, 320);
-        }, type === 'err' ? 7000 : 4000);
+        if (kind.ms) setTimeout(function () { dismissToast(el); }, kind.ms);
+    }
+
+    // ---------- action spinner (OxBusy comes from base.html) ----------
+    function busyShow(title, sub) { if (window.OxBusy) window.OxBusy.show(title, sub); }
+    function busyDone(ok, msg)    { if (window.OxBusy) window.OxBusy.done(ok, msg); }
+
+    // ---------- network ----------
+    function fetchWithTimeout(url, opts, ms) {
+        if (!window.AbortController) return fetch(url, opts);
+        var ctl = new AbortController();
+        var timer = setTimeout(function () { ctl.abort(); }, ms);
+        return fetch(url, Object.assign({ signal: ctl.signal }, opts)).finally(function () { clearTimeout(timer); });
+    }
+    // Reads a JSON reply, turning bad replies into readable errors.
+    // err.uncertain = true means the server may still have done the work.
+    async function readJson(res) {
+        if (res.redirected && /login/i.test(res.url)) throw new Error('Your session has expired. Please log in again.');
+        var data = null;
+        try { data = await res.json(); } catch (_) {}
+        if (!res.ok) {
+            var msg = data && (data.error || data.message);
+            if (!msg) msg = (res.status === 401 || res.status === 403) ? 'Your session has expired or you do not have permission. Please log in again.'
+                          : 'The server had a problem (error ' + res.status + ').';
+            var err = new Error(msg);
+            err.uncertain = [502, 503, 504].indexOf(res.status) !== -1;
+            throw err;
+        }
+        if (data === null) {
+            var bad = new Error('The server sent an unreadable reply.');
+            bad.uncertain = true;
+            throw bad;
+        }
+        return data;
     }
 
     // ---------- state ----------
@@ -403,8 +460,11 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
     var currentProduct = null;
     var cart = [];
     var lastSale = null;
-    var isLoading = false, reloadQueued = false;
+    var loadPromise = null, reloadQueued = false;
+    var stockVersion = 0;           // goes up each time a sale changes stock
     var isSubmitting = false;
+    var lastAttempt = null;         // reused sync_id when the same sale is retried
+    var timeEdited = false;         // true once the user types their own date/time
 
     // batch modal
     var currentBatches = [];
@@ -535,7 +595,8 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
     }
 
     // ============================================================
-    // PRODUCT LOADING (API first, Dexie fallback)
+    // PRODUCT LOADING
+    // Saved copy is shown at once, then refreshed from the server.
     // ============================================================
     async function storeProductsInDexie(apiProds) {
         var d = getDb();
@@ -571,109 +632,150 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
         var cached = IS_SCREEN
             ? await d.products.where('category').equals('Screen').toArray()
             : (await d.products.toArray()).filter(function (p) { return p.category !== 'Screen'; });
-        for (var i = 0; i < cached.length; i++) {
-            var p = cached[i];
-            var rows = await d.batches.where('product_id').equals(p.id).toArray();
-            p.batches = rows.map(function (b) { return Object.assign({ batch_id: b.id }, b); });
+        if (!cached.length) return [];
+        // one query for all batches instead of one per product
+        var rows = await d.batches.where('product_id').anyOf(cached.map(function (p) { return p.id; })).toArray();
+        var byProd = {};
+        rows.forEach(function (b) { (byProd[b.product_id] = byProd[b.product_id] || []).push(Object.assign({ batch_id: b.id }, b)); });
+        cached.forEach(function (p) {
+            p.batches = byProd[p.id] || [];
             p.stock = p.batches.reduce(function (s, b) { return s + (b.remaining_quantity || 0); }, 0);
-        }
+        });
         return cached;
     }
 
-    async function loadProducts() {
-        if (isLoading) { reloadQueued = true; return; }
-        isLoading = true;
+    function saveLocalCopy() {
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(products)); } catch (e) { console.warn('Cache not saved:', e); }
+    }
+    async function readLocalCopy() {
+        try {
+            var list = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+            if (Array.isArray(list) && list.length) return list;
+        } catch (e) {}
+        try { return await readProductsFromDexie(); } catch (e) { console.warn('Failed to read from Dexie:', e); return []; }
+    }
+
+    // one row per name + brand, then redraw
+    function applyProducts(prods) {
+        var grouped = {};
+        prods.forEach(function (p) {
+            var key = p.name + '|' + p.brand;
+            if (!grouped[key]) grouped[key] = Object.assign({}, p, { stock: 0, batches: [] });
+            grouped[key].stock += p.stock || 0;
+            if (p.batches && p.batches.length) grouped[key].batches = grouped[key].batches.concat(p.batches);
+        });
+        products = Object.keys(grouped).map(function (k) { return grouped[k]; });
+
+        currentProduct = null;
+        if (currentKey) {
+            currentProduct = products.filter(function (p) { return (p.name + '|' + p.brand) === currentKey; })[0] || null;
+            if (!currentProduct) currentKey = null;
+        }
+        renderProductList();
+        renderSelected();
+        var badge = $('productCountBadge');
+        badge.textContent = products.length + ' products';
+        badge.classList.toggle('hidden', !products.length);
+    }
+
+    // Takes sold units off the screen at once, without waiting for the server.
+    function deductStock(sold) {
+        var take = {};
+        sold.forEach(function (s) { take[s.batch_id] = (take[s.batch_id] || 0) + s.qty; });
+        products.forEach(function (p) {
+            (p.batches || []).forEach(function (b) {
+                var n = take[b.batch_id || b.id];
+                if (!n) return;
+                var used = Math.min(n, b.remaining_quantity || 0);
+                b.remaining_quantity -= used;
+                p.stock = Math.max((p.stock || 0) - used, 0);
+            });
+        });
+        stockVersion++;
+        saveLocalCopy();
+        renderProductList();
+        renderSelected();
+    }
+
+    // options: {quiet: no loading strip, manual: user pressed refresh}
+    // resolves true when fresh server data was received
+    function loadProducts(options) {
+        if (loadPromise) { reloadQueued = true; return loadPromise; }
+        loadPromise = runLoad(options || {}).finally(function () {
+            loadPromise = null;
+            if (reloadQueued) { reloadQueued = false; loadProducts({ quiet: true }); }
+        });
+        return loadPromise;
+    }
+
+    async function runLoad(options) {
+        var started = Date.now(), slowTimer = null, fromServer = false;
         updateOfflineBanner();
         $('noProductsBanner').classList.add('hidden');
-        showLoadingPrompt('Connecting to server…');
-
-        var prods = [], source = '';
         try {
+            if (!products.length) {
+                var saved = await readLocalCopy();
+                if (saved.length) applyProducts(saved);      // instant first paint
+            }
+            var showStrip = options.manual || (!options.quiet && !products.length);
+            if (showStrip) showLoadingPrompt('Fetching ' + NOUN + ' from server…');
+
             if (navigator.onLine) {
+                var version = stockVersion;
+                if (showStrip) slowTimer = setTimeout(function () { updateLoadingMessage('The server is waking up, one moment…'); }, 6000);
                 try {
-                    updateLoadingMessage('Fetching ' + NOUN + ' from server…');
-                    var res = await fetch(API_URL);
-                    if (res.ok) {
-                        updateLoadingMessage('Parsing product data…');
-                        var api = await res.json();
-                        if (Array.isArray(api)) {
-                            updateLoadingMessage('Caching ' + api.length + ' products locally…');
-                            await storeProductsInDexie(api);
-                            prods = api.map(function (p) {
-                                return Object.assign({}, p, {
-                                    stock: p.batches ? p.batches.reduce(function (s, b) { return s + b.remaining_quantity; }, 0) : 0,
-                                    batches: p.batches || []
-                                });
-                            });
-                            source = 'server';
-                        }
+                    var api = await readJson(await fetchWithTimeout(API_URL, { credentials: 'include', cache: 'no-store' }, 45000));
+                    if (!Array.isArray(api)) throw new Error('The server sent an unexpected product list.');
+                    api = api.map(function (p) {
+                        var batches = p.batches || [];
+                        return Object.assign({}, p, {
+                            stock: batches.reduce(function (s, b) { return s + b.remaining_quantity; }, 0),
+                            batches: batches
+                        });
+                    });
+                    if (version !== stockVersion) reloadQueued = true;    // a sale happened meanwhile: fetch again
+                    else {
+                        storeProductsInDexie(api);                        // runs in the background
+                        applyProducts(api);
+                        saveLocalCopy();
                     }
+                    fromServer = true;
                 } catch (e) {
-                    console.warn('API failed, using Dexie fallback');
-                    updateLoadingMessage('Server unavailable, loading cached data…');
+                    console.warn('Product fetch failed:', e);
+                    var why = e.name === 'AbortError' ? 'The server took too long to answer.'
+                            : e.name === 'TypeError' ? 'Could not reach the server.' : e.message;
+                    toast(why + (products.length ? '\nShowing the saved product list.' : '\nPress Refresh to try again.'),
+                          products.length ? 'warn' : 'err', 'Products not updated');
                 }
-            } else {
-                updateLoadingMessage('Offline: loading cached ' + NOUN + '…');
+            } else if (options.manual) {
+                toast('You are offline. Showing the saved product list.', 'warn');
             }
 
-            if (!source) {
-                try {
-                    updateLoadingMessage('Reading from local cache…');
-                    prods = await readProductsFromDexie();
-                    source = 'cache';
-                } catch (e) { console.warn('Failed to read from Dexie:', e); }
-            }
-
-            updateLoadingMessage('Rendering product list…');
-            var badge = $('productCountBadge');
-
-            if (prods.length > 0) {
-                // one row per name + brand
-                var grouped = {};
-                prods.forEach(function (p) {
-                    var key = p.name + '|' + p.brand;
-                    if (!grouped[key]) grouped[key] = Object.assign({}, p, { stock: 0, batches: [] });
-                    grouped[key].stock += p.stock || 0;
-                    if (p.batches && p.batches.length) grouped[key].batches = grouped[key].batches.concat(p.batches);
-                });
-                products = Object.keys(grouped).map(function (k) { return grouped[k]; });
-
-                // keep the selection, refreshed with the new stock
-                currentProduct = null;
-                if (currentKey) {
-                    currentProduct = products.filter(function (p) { return (p.name + '|' + p.brand) === currentKey; })[0] || null;
-                    if (!currentProduct) currentKey = null;
-                }
+            hideLoadingPrompt();
+            if (!products.length) {
                 renderProductList();
                 renderSelected();
-
-                var tp = products.length;
-                var tb = products.reduce(function (s, p) { return s + p.batches.length; }, 0);
-                var ts = products.reduce(function (s, p) { return s + (p.stock || 0); }, 0);
-                badge.textContent = tp + ' products';
-                badge.classList.remove('hidden');
-                var elapsed = ((Date.now() - loadingStart) / 1000).toFixed(1);
-                showSuccessPrompt(LOADED_DEFAULT,
-                    tp + ' product' + (tp !== 1 ? 's' : '') + ' · ' + tb + ' batch' + (tb !== 1 ? 'es' : '') + ' · ' + ts + ' units ' +
-                    (source === 'server' ? 'from server' : 'from offline cache') + ' in ' + elapsed + 's');
-            } else {
-                products = [];
-                currentProduct = null; currentKey = null;
-                hideLoadingPrompt();
-                $('productList').innerHTML = !navigator.onLine
-                    ? '<div class="sl-empty">No cached ' + esc(NOUN) + '. Connect to refresh.</div>'
-                    : '';
-                renderSelected();
-                $('noProductsBanner').classList.remove('hidden');
-                badge.classList.add('hidden');
+                $('productCountBadge').classList.add('hidden');
+                if (!navigator.onLine) $('productList').innerHTML = '<div class="sl-empty">No cached ' + esc(NOUN) + '. Connect to refresh.</div>';
+                else if (fromServer) $('noProductsBanner').classList.remove('hidden');
+            } else if (showStrip && fromServer) {
+                showSuccessPrompt(LOADED_DEFAULT, products.length + ' products in ' + ((Date.now() - started) / 1000).toFixed(1) + 's');
             }
         } catch (e) {
             console.error('loadProducts failed:', e);
             hideLoadingPrompt();
             toast('Could not load products. Check your connection and refresh.', 'err');
+        } finally {
+            clearTimeout(slowTimer);
         }
-        isLoading = false;
-        if (reloadQueued) { reloadQueued = false; loadProducts(); }
+        return fromServer;
+    }
+
+    async function manualRefresh() {
+        busyShow('Refreshing products…', 'Getting the latest stock');
+        var ok = false;
+        try { ok = await loadProducts({ manual: true }); }
+        finally { busyDone(ok, ok ? 'Products updated!' : 'Refresh failed'); }
     }
 
     // ============================================================
@@ -940,7 +1042,7 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
         closeBatchModal();
         $('quantity').value = '';
         $('discount').value = '';
-        toast('Added to cart.', 'ok');
+        toast('Added to cart.', 'ok', 'Cart updated');
     }
 
     // ============================================================
@@ -1052,6 +1154,7 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
 
     function startCompleteSale() {
         if (!cart.length) { toast('The cart is empty.', 'warn'); return; }
+        if (!timeEdited) setDefaultDateTime();
         var saleDatetime = getSaleDateTime();
         if (!saleDatetime) { toast('Sale time not understood. Use a format like 2:30 PM or 14:30.', 'warn'); $('saleTime').focus(); return; }
         if (cart.some(function (i) { return i.hasFaulty; }) &&
@@ -1068,89 +1171,117 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
             '<span class="sl-sub">Sale ID: pending (' + esc(new Date().toLocaleString()) + ')</span></div>';
     }
 
+    // One cart line per product and one entry per batch, as the server expects.
+    function buildSaleLines(saleCart) {
+        var byProduct = {}, byBatch = {};
+        saleCart.forEach(function (item) {
+            var pid = item.product.product_id || item.product.id;
+            if (!pid) throw new Error('"' + item.product.name + '" has no product ID. Remove it, press Refresh products and add it again.');
+            var m = byProduct[pid] || (byProduct[pid] = { product: item.product, qty: 0, discount: 0, cost: 0 });
+            m.qty += item.qty;
+            m.discount += item.discount;
+            m.cost += item.totalCost || 0;
+            item.selectedBatches.forEach(function (b) {
+                var k = pid + ':' + b.batch_id;
+                // "id" is sent as well for backward compatibility with the backend
+                var r = byBatch[k] || (byBatch[k] = { batch_id: b.batch_id, qty: 0, product_id: pid, id: pid });
+                r.qty += b.qty;
+            });
+        });
+        return {
+            items: Object.keys(byProduct).map(function (k) {
+                var m = byProduct[k];
+                return { product: Object.assign({}, m.product, { cost_price: m.qty ? m.cost / m.qty : 0 }), qty: m.qty, discount: m.discount };
+            }),
+            batches: Object.keys(byBatch).map(function (k) { return byBatch[k]; })
+        };
+    }
+
+    async function saveSaleOffline(payload) {
+        try {
+            if (typeof savePendingOperation === 'function') await savePendingOperation('sales', 'add', 'temp_' + Date.now(), payload);
+            else if (typeof savePendingSale === 'function') await savePendingSale(payload);
+            else return false;
+            return true;
+        } catch (e) { console.error('Failed to save pending sale:', e); return false; }
+    }
+
     async function executeSale(method, chequeNum) {
         if (!pendingSale || isSubmitting) return;
         isSubmitting = true;
         $('completeSaleBtn').disabled = true;
-
-        var sale = pendingSale;
-        var cartItems = sale.cart.map(function (item) { return { product: item.product, qty: item.qty, discount: item.discount }; });
-        var selectedBatches = [];
-        sale.cart.forEach(function (item) {
-            var productId = item.product.product_id || item.product.id;
-            if (!productId) { console.warn('Missing product_id for item:', item.product); return; }
-            item.selectedBatches.forEach(function (b) {
-                // "id" is sent as well for backward compatibility with the backend
-                selectedBatches.push({ batch_id: b.batch_id, qty: b.qty, product_id: productId, id: productId });
-            });
-        });
-        var payload = {
-            cart_items: cartItems,
-            sale_datetime: sale.saleDatetime,
-            selected_batches: selectedBatches,
-            payment_method: method,
-            cheque_number: chequeNum,
-            sync_id: 'sid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10)
-        };
+        busyShow('Completing sale…', 'Saving and updating stock');
+        var sale = pendingSale, ok = false, doneMsg = 'Sale failed';
 
         try {
-            var res = await fetch('/api/sales/complete', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(payload)
-            });
-            if (!res.ok) {
-                var errorData = {};
-                try { errorData = await res.json(); } catch (_) {}
-                throw new Error(errorData.error || ('HTTP error! status: ' + res.status));
+            var lines = buildSaleLines(sale.cart);
+            var payload = {
+                cart_items: lines.items,
+                sale_datetime: sale.saleDatetime,
+                selected_batches: lines.batches,
+                payment_method: method,
+                cheque_number: chequeNum
+            };
+            var signature = JSON.stringify([lines.batches, method, chequeNum]);
+            if (!lastAttempt || lastAttempt.signature !== signature) {
+                lastAttempt = { signature: signature, id: 'sid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10) };
             }
-            var data = await res.json();
-            if (data.success) {
+            payload.sync_id = lastAttempt.id;
+
+            var data = null;
+            if (navigator.onLine) {
+                try {
+                    data = await readJson(await fetchWithTimeout('/api/sales/complete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify(payload)
+                    }, 60000));
+                } catch (e) {
+                    var dropped = e.name === 'AbortError' || e.name === 'TypeError';
+                    if (dropped && !navigator.onLine) data = null;          // connection lost: save offline below
+                    else { if (dropped) e.uncertain = true; throw e; }
+                }
+            }
+
+            if (data) {
+                if (!data.success) throw new Error(data.error || 'The server did not accept the sale.');
                 lastSale = data;
+                Array.prototype.slice.call(document.querySelectorAll('#slToasts .sl-toast--err')).forEach(dismissToast);
                 $('receiptPreview').innerHTML = '<pre>' + esc(data.receipt_text) + '</pre>';
                 $('printReceiptBtn').disabled = false;
-                cart = [];
-                updateCart();
-                loadProducts();
-                toast('Sale completed. Total: ' + money(data.total) + '\nPayment: ' + (data.payment_method || method) + (data.cheque_number ? ' #' + data.cheque_number : ''), 'ok');
+                ok = true; doneMsg = 'Sale completed!';
+                toast('Total: ' + money(data.total) + '\nPayment: ' + (data.payment_method || method) +
+                      (data.cheque_number ? ' #' + data.cheque_number : ''), 'ok', 'Sale completed');
             } else {
-                toast('Error: ' + data.error, 'err');
+                if (!(await saveSaleOffline(payload))) throw new Error('Could not save the sale on this device. The cart is kept, try again.');
+                if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
+                savedOfflineNotice(sale.cart.reduce(function (s, i) { return s + i.final; }, 0), sale.cart.length);
+                ok = true; doneMsg = 'Saved offline';
+                toast('You are offline. The sale is saved on this device and will sync later.', 'warn', 'Saved offline');
             }
+
+            lastAttempt = null;
+            cart = [];
+            updateCart();
+            deductStock(lines.batches);
+            if (data) loadProducts({ quiet: true });
         } catch (error) {
             console.warn('Sale request failed:', error);
-            if (!navigator.onLine) {
-                var saved = false;
-                try {
-                    if (typeof savePendingOperation === 'function') {
-                        await savePendingOperation('sales', 'add', 'temp_' + Date.now(), payload);
-                        saved = true;
-                    } else if (typeof savePendingSale === 'function') {
-                        savePendingSale(payload);
-                        saved = true;
-                    }
-                } catch (e) { console.error('Failed to save pending sale:', e); }
-
-                if (saved) {
-                    if (typeof window.updatePendingBadge === 'function') window.updatePendingBadge();
-                    var total = sale.cart.reduce(function (s, i) { return s + i.final; }, 0);
-                    savedOfflineNotice(total, sale.cart.length);
-                    cart = [];
-                    updateCart();
-                    toast('You are offline. Sale saved locally and will sync later.', 'warn');
-                } else {
-                    // keep the cart so nothing is lost
-                    toast('Could not save the sale offline. The cart is kept. Try again.', 'err');
-                }
+            if (error.uncertain) {
+                doneMsg = 'Sale not confirmed';
+                toast('No clear reply from the server, so the sale may or may not have been recorded.\nCheck today\'s sales before trying again. The cart is kept.', 'err', 'Sale not confirmed');
             } else {
-                toast('❌ Sale failed: ' + error.message, 'err');
+                toast(error.message + '\nThe cart is kept.', 'err', 'Sale failed');
+                if (navigator.onLine) loadProducts({ quiet: true });
             }
+        } finally {
+            isSubmitting = false;
+            $('completeSaleBtn').disabled = false;
+            pendingSale = null;
+            selectedPayment = null;
+            busyDone(ok, doneMsg);
         }
-
-        isSubmitting = false;
-        $('completeSaleBtn').disabled = false;
-        pendingSale = null;
-        selectedPayment = null;
     }
 
     function confirmPayment() {
@@ -1180,6 +1311,7 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
     // ============================================================
     async function clearOfflineData() {
         if (!confirm('⚠️ Clear cached products and any sales saved offline on this device?\n\nUnsynced offline sales will be lost.')) return;
+        busyShow('Clearing offline data…', 'The page will reload');
         [ 'pending_sales', 'offline_sales', CACHE_KEY, 'sales_license_cache' ].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
         Object.keys(localStorage).forEach(function (k) { if (k.indexOf('batches_') === 0) localStorage.removeItem(k); });
         var d = getDb();
@@ -1237,7 +1369,7 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
     function handleAction(el) {
         var act = el.getAttribute('data-act');
         switch (act) {
-            case 'refresh-products': loadProducts(); break;
+            case 'refresh-products': manualRefresh(); break;
             case 'dismiss-success':  $('loadingSuccessPrompt').classList.add('hidden'); break;
             case 'select-product':   selectProduct(parseInt(el.getAttribute('data-idx'), 10)); break;
             case 'add-to-cart':      addToCart(); break;
@@ -1259,6 +1391,13 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
 
     function init() {
         initVoiceSearch();
+        ['saleDate', 'saleTime'].forEach(function (id) {
+            $(id).addEventListener('input', function () { timeEdited = true; });
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+            console.error(e.reason);
+            toast('Something did not finish properly. If it happens again, refresh the page.', 'err');
+        });
 
         $('searchProduct').addEventListener('input', renderProductList);
         $('individualBatchToggle').addEventListener('change', function () {
@@ -1300,7 +1439,8 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
 
     window.addEventListener('online', function () {
         updateOfflineBanner();
-        loadProducts();
+        toast('Connection restored.', 'ok', 'Back online');
+        loadProducts({ quiet: true });
         if (typeof getPendingCount === 'function') {
             getPendingCount().then(function (count) {
                 if (count > 0) {
@@ -1309,11 +1449,14 @@ body.dark-theme .sl-chip--blue  { background: #17304F; color: #9CC0F0; border-co
             });
         }
     });
-    window.addEventListener('offline', updateOfflineBanner);
+    window.addEventListener('offline', function () {
+        updateOfflineBanner();
+        toast('You can keep selling. Sales will sync when the connection returns.', 'warn', 'You are offline');
+    });
 
     // base.html calls loadProducts() after every background sync
-    window.loadProducts = loadProducts;
-    window.refreshProducts = loadProducts;
+    window.loadProducts = function () { return loadProducts({ quiet: products.length > 0 }); };
+    window.refreshProducts = manualRefresh;
     window.clearOfflineData = clearOfflineData;
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
