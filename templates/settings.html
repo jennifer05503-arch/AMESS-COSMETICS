@@ -103,6 +103,16 @@
                 <i class="fas fa-palette text-amber-500"></i> {{ t('settings.section.theme') }}
             </h3>
             <div class="flex flex-wrap gap-3">
+                <button type="button" class="theme-option px-6 py-3 rounded-xl border-2 transition-all" data-theme="auto" id="themeAuto">
+                    <div class="flex items-center gap-3"><i class="fas fa-clock text-amber-500 text-xl"></i>
+                        <div><div class="font-medium text-gray-700">Day &amp; night</div><div class="text-xs text-gray-400">Light 6am–6pm, dark at night</div></div>
+                    </div>
+                </button>
+                <button type="button" class="theme-option px-6 py-3 rounded-xl border-2 transition-all" data-theme="system" id="themeSystem">
+                    <div class="flex items-center gap-3"><i class="fas fa-mobile-alt text-amber-500 text-xl"></i>
+                        <div><div class="font-medium text-gray-700">System default</div><div class="text-xs text-gray-400">Follows your device setting</div></div>
+                    </div>
+                </button>
                 <button type="button" class="theme-option px-6 py-3 rounded-xl border-2 transition-all" data-theme="light" id="themeLight">
                     <div class="flex items-center gap-3">
                         <i class="fas fa-sun text-yellow-500 text-xl"></i>
@@ -149,9 +159,23 @@
                         <option value="serif">{{ t('settings.font_family.serif') }}</option>
                         <option value="mono">{{ t('settings.font_family.mono') }}</option>
                         <option value="rounded">{{ t('settings.font_family.rounded') }}</option>
+                        <option value="inter">Inter</option>
+                        <option value="roboto">Roboto</option>
+                        <option value="nunito">Nunito Sans</option>
+                        <option value="source">Source Sans 3</option>
+                        <option value="plex">IBM Plex Sans</option>
                     </select>
                 </div>
             </div>
+        </div>
+
+        <div class="mb-6 pb-6 border-b border-gray-100">
+            <label for="fontWeight" class="block text-xs font-semibold text-gray-600 mb-1">Text boldness</label>
+            <select id="fontWeight" class="w-full md:w-1/2 border border-gray-200 rounded-xl px-4 py-2 text-sm bg-white">
+                <option value="regular">Regular</option>
+                <option value="medium">Medium (clean)</option>
+                <option value="bold">Bold</option>
+            </select>
         </div>
 
         <!-- ===== LOW STOCK ===== -->
@@ -495,6 +519,8 @@
     var T = window.SETTINGS_T;
 
     var FONT_STACKS = {
+        inter: "'Inter', sans-serif", roboto: "'Roboto', sans-serif", nunito: "'Nunito Sans', sans-serif",
+        source: "'Source Sans 3', sans-serif", plex: "'IBM Plex Sans', sans-serif",
         system:   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
         humanist: "Verdana, Tahoma, Geneva, sans-serif",
         serif:    "Georgia, 'Times New Roman', Times, serif",
@@ -547,6 +573,13 @@
             darkBtn.classList.toggle('border-amber-500', isDark);
             darkBtn.classList.toggle('bg-amber-50',      isDark);
 
+            document.querySelectorAll('.theme-option').forEach(function (b) {
+                var on = b.dataset.theme === (s.theme || 'light');
+                b.classList.toggle('border-amber-500', on);
+                b.classList.toggle('bg-amber-50', on);
+            });
+            document.getElementById('fontWeight').value = s.font_weight || 'regular';
+            document.documentElement.setAttribute('data-font-weight', s.font_weight || 'regular');
             var _el = function (id) { return document.getElementById(id); };
             if (_el('fontSize'))   _el('fontSize').value   = s.font_size   || 'medium';
             if (_el('fontFamily')) _el('fontFamily').value = s.font_family || 'system';
@@ -558,7 +591,7 @@
                 (s.low_stock_threshold != null ? s.low_stock_threshold : 10);
 
             var _ct = document.getElementById('currentThemeDisplay');
-            if (_ct) _ct.textContent = isDark ? 'Dark' : 'Light';
+            if (_ct) _ct.textContent = ({dark: 'Dark', system: 'System', auto: 'Day & night'})[s.theme] || 'Light';
             var _cd = document.getElementById('currentThresholdDisplay');
             if (_cd) _cd.textContent = (s.low_stock_threshold != null ? s.low_stock_threshold : 10);
 
@@ -582,7 +615,7 @@
             this.classList.add('border-amber-500', 'bg-amber-50');
             var theme = this.dataset.theme || 'light';
             var _ctd = document.getElementById('currentThemeDisplay');
-            if (_ctd) _ctd.textContent = theme === 'dark' ? 'Dark' : 'Light';
+            if (_ctd) _ctd.textContent = ({dark: 'Dark', system: 'System', auto: 'Day & night'})[theme] || 'Light';
             applyTheme(theme);
         });
     });
@@ -631,6 +664,7 @@
             theme:       (document.querySelector('.theme-option.border-amber-500') || {}).dataset?.theme || 'light',
             font_size:   document.getElementById('fontSize').value,
             font_family: document.getElementById('fontFamily').value,
+            font_weight: document.getElementById('fontWeight').value,
         };
         var _cs = document.getElementById('currencySymbol');
         if (_cs) {
@@ -738,6 +772,9 @@
         });
     })();
 
+    document.getElementById('fontWeight').addEventListener('change', function () {
+        document.documentElement.setAttribute('data-font-weight', this.value);
+    });
     loadSettings();
 });
 </script>

@@ -24,7 +24,8 @@
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v9.1.0';
+const CACHE_NAME = 'oxsmart-v9.2.0';
+const FONT_CACHE = 'oxsmart-fonts-v1';
 
 const PRECACHE_ASSETS = [
   '/static/css/style.css',
@@ -92,7 +93,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(names =>
       Promise.all(
-        names.filter(n => n !== CACHE_NAME).map(n => {
+        names.filter(n => n !== CACHE_NAME && n !== FONT_CACHE).map(n => {
           console.log('[SW] deleting old cache:', n);
           return caches.delete(n);
         })
@@ -108,6 +109,20 @@ self.addEventListener('fetch', event => {
   try { const _u = new URL(event.request.url); if (_u.pathname.indexOf('/views/') !== -1) { return; } } catch(e) {}
   const req = event.request;
   const url = new URL(req.url);
+
+  // Google Fonts: keep a copy so the chosen font still works offline
+  if (req.method === 'GET' && /^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+    event.respondWith(
+      caches.open(FONT_CACHE).then(async cache => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok || res.type === 'opaque') cache.put(req, res.clone()).catch(() => {});
+        return res;
+      })
+    );
+    return;
+  }
 
   // Only handle same-origin GETs
   if (req.method !== 'GET') return;

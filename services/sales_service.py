@@ -194,40 +194,29 @@ def get_batches_by_ids(batch_ids):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        result = {}
-        for batch_id in batch_ids:
-            cursor.execute("""
-                SELECT 
-                    pb.id, 
-                    pb.product_id, 
-                    pb.remaining_quantity, 
-                    pb.cost_price, 
-                    pb.selling_price,
-                    pb.is_faulty,
-                    pb.claimed_quantity,
-                    COALESCE((
-                        SELECT SUM(quantity) 
-                        FROM claims 
-                        WHERE batch_id = pb.id AND status = 'active'
-                    ), 0) as active_claims_qty
-                FROM purchase_batches pb
-                WHERE pb.id = %s
-            """, (batch_id,))
-            row = cursor.fetchone()
-            if row:
-                result[row[0]] = {
-                    "batch_id": row[0],
-                    "product_id": row[1],
-                    "remaining_quantity": int(row[2] or 0),
-                    "cost_price": float(row[3] or 0),
-                    "selling_price": float(row[4] or 0),
-                    "is_faulty": row[5] or False,
-                    "claimed_quantity": row[6] or 0,
-                    "active_claims": row[7] if len(row) > 7 else 0
-                }
-            else:
-                print(f"⚠️ Batch {batch_id} not found in database")
-        return result
+        ids = list(dict.fromkeys(batch_ids))
+        marks = ",".join(["%s"] * len(ids))
+        cursor.execute(f"""
+            SELECT pb.id, pb.product_id, pb.remaining_quantity, pb.cost_price,
+                   pb.selling_price, pb.is_faulty, pb.claimed_quantity,
+                   COALESCE((SELECT SUM(quantity) FROM claims
+                             WHERE batch_id = pb.id AND status = 'active'), 0)
+            FROM purchase_batches pb
+            WHERE pb.id IN ({marks})
+        """, ids)
+        return {
+            r[0]: {
+                "batch_id": r[0],
+                "product_id": r[1],
+                "remaining_quantity": int(r[2] or 0),
+                "cost_price": float(r[3] or 0),
+                "selling_price": float(r[4] or 0),
+                "is_faulty": r[5] or False,
+                "claimed_quantity": r[6] or 0,
+                "active_claims": r[7],
+            }
+            for r in cursor.fetchall()
+        }
     finally:
         from database.db import return_connection
         return_connection(conn)
@@ -237,14 +226,11 @@ def get_batches_by_ids(batch_ids):
 # ---------------------------
 def update_product_stock(cursor, product_id):
     cursor.execute("""
-        SELECT COALESCE(SUM(remaining_quantity), 0)
-        FROM purchase_batches
-        WHERE product_id = %s
-    """, (product_id,))
-    new_stock = cursor.fetchone()[0]
-    cursor.execute("""
-        UPDATE products SET stock = %s WHERE id = %s
-    """, (int(new_stock), product_id))
+        UPDATE products SET stock = (
+            SELECT COALESCE(SUM(remaining_quantity), 0)
+            FROM purchase_batches WHERE product_id = %s
+        ) WHERE id = %s
+    """, (product_id, product_id))
 
 # ---------------------------
 # BULK UPDATE PRODUCT STOCKS

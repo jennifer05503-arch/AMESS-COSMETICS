@@ -1,4 +1,5 @@
 import os
+import threading
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
 from datetime import datetime
@@ -243,7 +244,7 @@ def generate_receipt_multi(cart_items, total, payment_method='cash', cheque_numb
     c.setFont("Helvetica", 7)
     c.drawCentredString(center, y, DEV_CONTACT)
 
-    c.save()
+    threading.Thread(target=c.save).start()
 
     # ---------------- PREVIEW TEXT ----------------
     preview_lines.append("-" * 32)

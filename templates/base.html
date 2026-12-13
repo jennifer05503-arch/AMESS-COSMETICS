@@ -4,6 +4,7 @@
       data-font-size="{{ settings.font_size if settings else 'medium' }}"
       data-font-family="{{ settings.font_family if settings else 'system' }}"
       data-lang="{{ settings.language if settings else 'en' }}"
+      data-font-weight="{{ settings.font_weight if settings and settings.font_weight else 'regular' }}"
       data-currency-symbol="{{ settings.currency_symbol if settings else '₵' }}"
       data-currency-code="{{ settings.currency_code if settings else 'GHS' }}"
       data-date-format="{{ settings.date_format if settings else 'DD/MM/YYYY' }}"
@@ -33,12 +34,38 @@
                 var raw = localStorage.getItem('ox_app_settings');
                 if (raw) {
                     var s = JSON.parse(raw) || {};
-                    if (s.theme === 'light' || s.theme === 'dark') r.setAttribute('data-theme', s.theme);
+                    if (/^(light|dark|system|auto)$/.test(s.theme || '')) r.setAttribute('data-theme', s.theme);
+                    if (/^(regular|medium|bold)$/.test(s.font_weight || '')) r.setAttribute('data-font-weight', s.font_weight);
                     if (/^(small|medium|large|xlarge)$/.test(s.font_size || '')) r.setAttribute('data-font-size', s.font_size);
-                    if (/^(system|humanist|serif|mono|rounded)$/.test(s.font_family || '')) r.setAttribute('data-font-family', s.font_family);
+                    if (/^(system|humanist|serif|mono|rounded|inter|roboto|nunito|source|plex)$/.test(s.font_family || '')) r.setAttribute('data-font-family', s.font_family);
                 }
             } catch (e) {}
         })();
+    </script>
+
+    <script>
+    /* system = device light/dark setting. auto = device clock (its local time zone). */
+    (function () {
+        var DAY_START = 6, NIGHT_START = 18;
+        var r = document.documentElement;
+        var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        window.oxResolveTheme = function (p) {
+            if (p === 'system') return (mq && mq.matches) ? 'dark' : 'light';
+            if (p === 'auto') { var h = new Date().getHours(); return (h >= DAY_START && h < NIGHT_START) ? 'light' : 'dark'; }
+            return p === 'dark' ? 'dark' : 'light';
+        };
+        var pref = r.getAttribute('data-theme') || 'auto';
+        r.setAttribute('data-theme-pref', pref);
+        r.setAttribute('data-theme', window.oxResolveTheme(pref));
+        function refresh() {
+            var p = r.getAttribute('data-theme-pref');
+            if ((p === 'auto' || p === 'system') && window.applyAppTheme &&
+                window.oxResolveTheme(p) !== r.getAttribute('data-theme')) window.applyAppTheme(p);
+        }
+        setInterval(refresh, 30000);
+        document.addEventListener('visibilitychange', refresh);
+        if (mq && mq.addEventListener) mq.addEventListener('change', refresh);
+    })();
     </script>
 
     <script src="{{ url_for('static', filename='js/env.js') }}"></script>
@@ -89,6 +116,13 @@
         html[data-font-family="serif"]    { --app-font-family: Georgia, "Times New Roman", Times, serif; }
         html[data-font-family="mono"]     { --app-font-family: "Courier New", Consolas, Monaco, "Lucida Console", monospace; }
         html[data-font-family="rounded"]  { --app-font-family: "Comic Sans MS", "Trebuchet MS", "Segoe UI", sans-serif; }
+        html[data-font-family="inter"]  { --app-font-family: "Inter", system-ui, sans-serif; }
+        html[data-font-family="roboto"] { --app-font-family: "Roboto", system-ui, sans-serif; }
+        html[data-font-family="nunito"] { --app-font-family: "Nunito Sans", system-ui, sans-serif; }
+        html[data-font-family="source"] { --app-font-family: "Source Sans 3", system-ui, sans-serif; }
+        html[data-font-family="plex"]   { --app-font-family: "IBM Plex Sans", system-ui, sans-serif; }
+        html[data-font-weight="medium"] body, html[data-font-weight="medium"] .font-normal { font-weight: 500; }
+        html[data-font-weight="bold"] body, html[data-font-weight="bold"] .font-normal { font-weight: 600; }
         html[data-theme="dark"] { background: #0E0C08; }
 
         /* Splash loader is skipped on every page after the first one of a session */
@@ -125,6 +159,8 @@
                 return s;
             };
             window.applyAppTheme = function (theme) {
+                document.documentElement.setAttribute('data-theme-pref', theme);
+                theme = window.oxResolveTheme(theme);
                 document.documentElement.setAttribute('data-theme', theme);
                 if (!document.body) return;
                 if (theme === 'dark') {
@@ -142,6 +178,7 @@
                 if (family) window.APP_SETTINGS.fontFamily = family;
             };
             window.applyAppSettings = function (s) {
+                if (s && s.font_weight) document.documentElement.setAttribute('data-font-weight', s.font_weight);
                 if (!s) return;
                 try {
                     if (s.theme)      window.applyAppTheme(s.theme);
@@ -161,11 +198,12 @@
             };
             window.applyAppTypography(window.APP_SETTINGS.fontSize, window.APP_SETTINGS.fontFamily);
             document.addEventListener('DOMContentLoaded', function () {
-                window.applyAppTheme(root.getAttribute('data-theme') || window.APP_SETTINGS.theme);
+                window.applyAppTheme(root.getAttribute('data-theme-pref') || window.APP_SETTINGS.theme);
             });
         })();
     </script>
 
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Nunito+Sans:wght@400;500;600;700&family=Roboto:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="manifest" href="/static/manifest.json">
     <meta name="theme-color" content="#C8A24A">
     <meta name="application-name" content="OxSmart POS">
@@ -1257,7 +1295,7 @@
 </div>
 <script>
 window.OxBusy = (function () {
-    var MIN_SHOW = 700, shownAt = 0, timer = null;
+    var MIN_SHOW = 150, shownAt = 0, timer = null;
     function $(id) { return document.getElementById(id); }
     function show(title, sub) {
         var el = $('ox-busy'); if (!el) return;
@@ -1281,7 +1319,7 @@ window.OxBusy = (function () {
             el.querySelector('.ob-mark').textContent = ok ? '✓' : '✕';
             $('obTitle').textContent = msg || (ok ? 'Done!' : 'Something went wrong');
             $('obSub').textContent = '';
-            timer = setTimeout(hide, ok ? 750 : 1300);
+            timer = setTimeout(hide, ok ? 300 : 1100);
         }, Math.max(0, MIN_SHOW - (Date.now() - shownAt)));
     }
     // OxBusy.run('Saving…', async function () { ... }, { ok: 'Saved!', fail: 'Failed', sub: '...' })
@@ -2344,6 +2382,7 @@ window.OxBusy = (function () {
             cur.theme = s.theme;
             cur.font_size = s.font_size;
             cur.font_family = s.font_family;
+            cur.font_weight = s.font_weight;
             localStorage.setItem('ox_app_settings', JSON.stringify(cur));
         } catch (e) {}
     }
@@ -2678,7 +2717,7 @@ window.OxBusy = (function () {
 (function () {
     'use strict';
 
-    var SW_URL = '/sw.js?v=9.1.0';
+    var SW_URL = '/sw.js?v=9.2.0';
     var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
     var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
     var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus

@@ -2584,7 +2584,7 @@ def api_sales_complete():
         try:
             _items_cnt = len(cart_items)
             _tot = result.get('total', 0)
-            add_notification(
+            _notify_later(
                 'sale_completed',
                 f'\U0001F4B0 Sale #{result["sale_id"]}',
                 f'{_items_cnt} item(s) \u00b7 \u20b5{_tot:.2f} \u00b7 {payment_method}',
@@ -2595,6 +2595,9 @@ def api_sales_complete():
         except Exception as _ne:
             print(f"[sale_completed-notify] {_ne}")
 
+        from services.sales_service import get_batches_by_ids
+        _receipt_batches = get_batches_by_ids([sb['batch_id'] for sb in selected_batches])
+
         for idx, item in enumerate(cart_items):
             product_batches = []
             # ✅ FIX: Get product_id from the product object
@@ -2603,7 +2606,7 @@ def api_sales_complete():
             for sb in selected_batches:
                 # ✅ Compare with product_id_from_item
                 if sb.get('product_id') == product_id_from_item:
-                    batch_info = get_batch_by_id(sb['batch_id'])
+                    batch_info = _receipt_batches.get(int(sb['batch_id']))
                     if batch_info:
                         product_batches.append({
                             'batch_id': sb['batch_id'],
@@ -3496,6 +3499,56 @@ from services.settings_service import (
     APP_SETTINGS_COLUMNS,
 )
 
+# ---------- Appearance choices (new themes, fonts, boldness) ----------
+_base_get_settings = get_user_settings
+_base_update_settings = update_user_settings
+
+def _appearance_sql(query, params=(), fetch=False):
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(query, params)
+        row = cur.fetchone() if fetch else None
+        conn.commit()
+        return row
+    finally:
+        conn.close()
+
+try:
+    _appearance_sql("CREATE TABLE IF NOT EXISTS user_appearance (user_id INTEGER PRIMARY KEY, prefs TEXT)")
+except Exception as e:
+    print(f"[appearance] init: {e}")
+
+def get_user_settings(user_id):
+    settings = dict(_base_get_settings(user_id) or {})
+    try:
+        row = _appearance_sql("SELECT prefs FROM user_appearance WHERE user_id = %s", (user_id,), True)
+        if row and row[0]:
+            settings.update(json.loads(row[0]))
+    except Exception as e:
+        print(f"[appearance] read: {e}")
+    return settings
+
+def update_user_settings(user_id, data):
+    extra = {k: data[k] for k in ('theme', 'font_family', 'font_weight') if data.get(k)}
+    safe = dict(data)
+    safe.pop('font_weight', None)
+    if safe.get('theme') not in ('light', 'dark'):
+        safe['theme'] = 'light'
+    if safe.get('font_family') not in ('system', 'humanist', 'serif', 'mono', 'rounded'):
+        safe['font_family'] = 'system'
+    ok = _base_update_settings(user_id, safe)
+    if ok:
+        _appearance_sql("DELETE FROM user_appearance WHERE user_id = %s", (user_id,))
+        _appearance_sql("INSERT INTO user_appearance (user_id, prefs) VALUES (%s, %s)",
+                        (user_id, json.dumps(extra)))
+    return ok
+
+def _notify_later(*args, **kwargs):
+    """Write the notification after the sale reply, so the till does not wait."""
+    threading.Thread(target=add_notification, args=args, kwargs=kwargs, daemon=True).start()
+
+
 @app.route('/settings', methods=['GET'])
 @login_required
 def settings_page():
@@ -3559,7 +3612,7 @@ def api_update_settings():
         or str(session.get('username') or '').lower() == 'oxbee'
     )
 
-    USER_FIELDS = {'theme', 'font_size', 'font_family'}
+    USER_FIELDS = {'theme', 'font_size', 'font_family', 'font_weight'}
     ADMIN_FIELDS = {
         'currency_symbol', 'currency_code', 'language',
         'date_format', 'low_stock_threshold',
@@ -3596,7 +3649,7 @@ def _default_settings():
     (login page) so base.html's `settings.X` references never
     resolve to Undefined (which breaks the JS APP_SETTINGS object)."""
     return {
-        'theme': 'light',
+        'theme': 'auto',
         'currency_symbol': '₵',
         'currency_code': 'GHS',
         'language': 'en',
