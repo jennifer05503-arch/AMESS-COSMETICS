@@ -1614,6 +1614,8 @@ window.OxBusy = (function () {
             <div class="mt-4 flex flex-col gap-2 px-3 py-1">
                 <div class="flex items-center gap-2">
                     <span id="pending-badge" class="text-xs px-2 py-0.5 rounded-full" style="display:none; background:#2A2315; color:#E6C878;"></span>
+                    <button type="button" id="ox-sync-btn" onclick="oxSyncNow()" class="text-xs font-bold px-3 py-1 rounded-md"
+                            style="display:none; background:#C8A24A; color:#1A1408;">⟳ Click to sync</button>
                 </div>
                 <button id="installAppBtn" class="text-xs bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md transition hidden">
                     <i class="fas fa-download mr-1"></i> {{ t('nav.install_app') }}
@@ -2317,6 +2319,8 @@ window.OxBusy = (function () {
             // Per-user display settings must not leak to the next account on this device.
             localStorage.removeItem('ox_app_settings');
             localStorage.removeItem('ox_app_lang');
+            ['sales_products_cache_accessories', 'sales_products_cache_screens',
+             'ox_products_accessory', 'ox_products_screen'].forEach(function (k) { localStorage.removeItem(k); });
             sessionStorage.clear();
         } catch (e) {}
         try { Notifications.purge(); } catch (e) {}
@@ -2506,6 +2510,8 @@ window.OxBusy = (function () {
         };
     })();
 </script>
+
+<script src="{{ url_for('static', filename='js/ox_live.js') }}"></script>
 
 <!-- =====================================================================
      CALCULATOR LOGIC
@@ -2717,7 +2723,7 @@ window.OxBusy = (function () {
 (function () {
     'use strict';
 
-    var SW_URL = '/sw.js?v=9.2.0';
+    var SW_URL = '/sw.js?v=9.4.0';
     var BANNER_DELAY_MS = 2 * 60 * 1000;         // banner appears this long after detection
     var CHECK_EVERY_MS = 5 * 60 * 1000;          // background check interval
     var FOCUS_CHECK_GAP_MS = 60 * 1000;          // min gap between checks on tab focus
@@ -2976,7 +2982,7 @@ window.OxBusy = (function () {
 
     var loader = null, bar = null, titleEl = null;
     var showTimer = null, safetyTimer = null;
-    var SHOW_DELAY_MS = 150;      // quick pages never flash the spinner
+    var SHOW_DELAY_MS = 450;      // quick pages never flash the spinner
     var SAFETY_HIDE_MS = 20000;   // never leave it stuck if navigation fails
 
     function els() {

@@ -38,6 +38,14 @@ async function pullData() {
 
         // Use a single transaction for all upserts (atomic)
         await db.transaction('rw', db.products, db.batches, db.sales, db.sales_items, db.claims, db.deleted_products, async () => {
+            // Remove rows the server no longer has (deleted elsewhere). Unsynced temp_ rows are kept.
+            for (const [table, rows] of [[db.products, products], [db.batches, batches], [db.claims, claims]]) {
+                const live = new Set(rows.map(r => String(r.id)));
+                const gone = (await table.toCollection().primaryKeys())
+                    .filter(k => /^\d+$/.test(String(k)) && !live.has(String(k)));
+                await table.bulkDelete(gone);
+            }
+
             // 1. Upsert products
             for (const p of products) {
                 await db.products.put({

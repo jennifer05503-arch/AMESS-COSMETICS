@@ -641,9 +641,16 @@ body.dark-theme .pd-group__chev { color: var(--gold-light); }
         if (isLoading) { reloadQueued = true; return; }
         isLoading = true;
         updateOfflineBanner();
-        showLoadingState();
+        var key = 'ox_products_' + PAGE.getAttribute('data-mode'), cached = null;
+        try { cached = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+        if (cached && cached.length) { currentProducts = cached; updateSummary(cached); applySearch(); }
+        else showLoadingState();
         try {
-            currentProducts = await fetchProducts();
+            var fresh = await fetchProducts();
+            if (fresh.length || navigator.onLine) {
+                currentProducts = fresh;
+                try { localStorage.setItem(key, JSON.stringify(fresh)); } catch (e) {}
+            }
             clearPulse();
             updateSummary(currentProducts);
             applySearch();

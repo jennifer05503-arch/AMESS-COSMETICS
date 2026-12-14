@@ -346,11 +346,7 @@ def get_all_products():
                 COALESCE(pb.is_faulty, FALSE) as is_faulty,
                 COALESCE(pb.claimed_quantity, 0) as claimed_quantity,
                 COALESCE(c.claim_count, 0) as active_claims_qty,
-                COALESCE((
-                    SELECT SUM(si.quantity)
-                    FROM sales_items si
-                    WHERE si.batch_id = pb.id
-                ), 0) AS sold_quantity
+                COALESCE(s.sold, 0) AS sold_quantity
             FROM products p
             LEFT JOIN purchase_batches pb ON pb.product_id = p.id
             LEFT JOIN (
@@ -359,6 +355,12 @@ def get_all_products():
                 WHERE status = 'active'
                 GROUP BY batch_id
             ) c ON c.batch_id = pb.id
+            LEFT JOIN (
+                SELECT batch_id, SUM(quantity) AS sold
+                FROM sales_items
+                WHERE batch_id IS NOT NULL
+                GROUP BY batch_id
+            ) s ON s.batch_id = pb.id
             WHERE EXISTS (
                 SELECT 1 FROM purchase_batches pb2
                 WHERE pb2.product_id = p.id

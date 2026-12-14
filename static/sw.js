@@ -24,7 +24,7 @@
 // ============================================================
 
 // ⚠️ INCREMENT ON EVERY SW LOGIC CHANGE
-const CACHE_NAME = 'oxsmart-v9.2.0';
+const CACHE_NAME = 'oxsmart-v9.4.0';
 const FONT_CACHE = 'oxsmart-fonts-v1';
 
 const PRECACHE_ASSETS = [
@@ -32,6 +32,9 @@ const PRECACHE_ASSETS = [
   '/static/css/tailwind.min.css',
   '/static/css/all.min.css',
   '/static/js/env.js',
+  '/static/js/ox_live.js',
+  '/static/js/dexie.min.js',
+  '/static/js/cat_labels.js',
   '/static/js/db.js',
   '/static/js/sync.js',
   '/static/js/offline.js',
@@ -60,6 +63,69 @@ async function clearCachedPages() {
       return !p.startsWith('/static/') && !p.startsWith('/api/');
     }).map(r => cache.delete(r)));
   } catch (e) {}
+}
+
+
+// ===== OFFLINE SCREEN (page not saved on this device yet) =====
+function offlinePage() {
+  return new Response(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Offline · OxSmart POS</title>
+<style>
+:root{color-scheme:light;--bg:#F7F4EC;--card:#fff;--text:#231C0F;--soft:#6E6348;--line:#E9E1CD;--tint:#F4EEDD}
+html[data-theme=dark]{color-scheme:dark;--bg:#0E0C08;--card:#1A150E;--text:#EFE6D0;--soft:#B3A482;--line:#34291A;--tint:#2A2216}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-top:4px solid #C8A24A;border-radius:22px;padding:32px 24px;text-align:center;box-shadow:0 20px 50px rgba(40,28,6,.16)}
+.icon{width:76px;height:76px;margin:0 auto 18px;border-radius:50%;background:var(--tint);display:flex;align-items:center;justify-content:center}
+h1{font-size:1.45rem;margin-bottom:8px}
+p{color:var(--soft);line-height:1.55;font-size:.95rem}
+.tip{margin:18px 0;padding:12px 14px;background:var(--tint);border-radius:12px;text-align:left;font-size:.86rem}
+.row{display:flex;gap:10px}
+button,a{font:inherit;font-weight:700;border-radius:12px;padding:12px 14px;cursor:pointer;text-decoration:none}
+button{flex:1;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button.main{border:0;background:linear-gradient(135deg,#E6C878,#C8A24A 55%,#A98433);color:#1A1408}
+button:focus-visible,a:focus-visible{outline:3px solid #C8A24A;outline-offset:2px}
+#saved{margin-top:22px;display:none}
+#list{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px}
+a{background:var(--tint);color:var(--text);font-size:.85rem}
+</style></head><body><main>
+<div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#C8A24A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01M3 3l18 18"/></svg></div>
+<h1>You are offline</h1>
+<p>This page is not saved on this device yet, so it cannot open without internet.</p>
+<div class="tip"><b>Tip:</b> while you are online, visit the pages you use often. They will then stay available when the internet drops.</div>
+<div class="row">
+<button type="button" id="back">← Back</button>
+<button type="button" class="main" id="retry">Try again</button>
+</div>
+<div id="saved"><p>Ready to use offline now:</p><div id="list"></div></div>
+</main>
+<script>
+(function(){
+  var pref='auto';
+  try{pref=JSON.parse(localStorage.getItem('ox_app_settings')).theme||'auto'}catch(e){}
+  var h=new Date().getHours();
+  var dark=pref==='dark'||(pref==='auto'&&(h<6||h>=18))||(pref==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme',dark?'dark':'light');
+  document.getElementById('back').onclick=function(){ if(history.length>1) history.back(); else location.href='/sales'; };
+  document.getElementById('retry').onclick=function(){ location.reload(); };
+  addEventListener('online',function(){ location.reload(); });
+  if(!window.caches) return;
+  [['/sales','Sales'],['/sales/screens','Sales 2'],['/products','Products'],['/products/screens','Products 2']].forEach(function(p){
+    caches.match(p[0]).then(function(hit){
+      if(!hit) return;
+      var a=document.createElement('a'); a.href=p[0];
+      var t=p[1];
+      if(t==='Sales 2') t='Sales (category 2)';
+      if(t==='Products 2') t='Products (category 2)';
+      a.textContent=t;
+      document.getElementById('list').appendChild(a);
+      document.getElementById('saved').style.display='block';
+    });
+  });
+})();
+</script></body></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 
@@ -145,7 +211,7 @@ self.addEventListener('fetch', event => {
   //       shared device can never be shown the previous user's pages. -----
   if (/^\/(login|logout)(\/|$)/.test(url.pathname)) {
     event.respondWith(
-      clearCachedPages().then(() => fetch(req))
+      (navigator.onLine ? clearCachedPages() : Promise.resolve()).then(() => fetch(req)).catch(() => offlinePage())
     );
     return;
   }
@@ -201,15 +267,9 @@ self.addEventListener('fetch', event => {
         try {
           return await network;
         } catch (e) {
-          return new Response(
-            `<!DOCTYPE html>
-             <html><head><meta charset="utf-8"><title>Offline</title></head>
-             <body style="font-family:sans-serif;padding:2rem;text-align:center;">
-               <h1>You are offline</h1>
-               <p>Please reconnect to use the app.</p>
-             </body></html>`,
-            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-          );
+          const any = await cache.match(url.pathname);
+          if (any) return any;
+          return offlinePage();
         }
       })
     );
@@ -273,7 +333,7 @@ self.addEventListener('message', event => {
       for (const url of urls) {
         try {
           const res = await fetch(url, { credentials: 'include' });
-          if (res && res.ok) {
+          if (res && res.ok && !res.redirected) {
             await cache.put(url, res);
             console.log('[SW] cached page:', url);
           } else {
